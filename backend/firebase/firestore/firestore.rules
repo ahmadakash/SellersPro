@@ -154,6 +154,12 @@ service cloud.firestore {
       // Any other subcollection stays closed (default deny).
     }
 
+    // Admin earning report: read every seller's orders in ONE query.
+    // (Sellers cannot use this: it is Admin only and read only.)
+    match /{path=**}/orders/{orderId} {
+      allow read: if isActiveAdmin();
+    }
+
     // ===================================================================
     // Smart Order Link
     //   publicStores/{sellerUid}                    -> safe public catalog

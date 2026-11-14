@@ -1,0 +1,130 @@
+/* Admin: Earning report + Sellers page earning cards. Uses the admin design tokens. */
+
+.report-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.report-actions select {
+  border: 1px solid #e4eaf5; background: #fff; color: #53647e; border-radius: 9px;
+  padding: 10px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.admin-refresh-btn.solid { background: #356df3; border-color: #356df3; color: #fff; }
+.admin-refresh-btn.solid:hover { background: #2559d9; }
+.admin-refresh-btn:disabled { opacity: .55; cursor: not-allowed; }
+
+/* KPI cards */
+.report-kpis {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; margin: 25px 0;
+}
+.kpi-card {
+  position: relative; overflow: hidden; display: grid; gap: 7px; padding: 18px 20px;
+  background: #fff; border: 1px solid #e9edf4; border-radius: 13px; min-width: 0;
+}
+.kpi-card > span { color: #8490a4; font-size: 11px; font-weight: 600; padding-right: 30px; }
+.kpi-card > strong { color: #172b4d; font-size: 23px; font-weight: 800; overflow-wrap: anywhere; }
+.kpi-card > small { color: #8490a4; font-size: 11px; }
+.kpi-card > small.up { color: #1b9a75; font-weight: 700; }
+.kpi-card > small.down { color: #d34c4c; font-weight: 700; }
+.kpi-card > i { position: absolute; right: 17px; top: 18px; color: #356df3; font-size: 20px; opacity: .85; }
+
+/* Charts */
+.chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 24px; }
+.chart-panel { padding: 20px; min-width: 0; }
+.chart-head h3 { margin: 0; font-size: 14px; font-weight: 800; color: #172b4d; }
+.chart-head p { margin: 3px 0 8px; font-size: 12px; color: #8490a4; line-height: 1.45; }
+.chart-summary { margin: 0 0 12px; padding: 9px 12px; border-radius: 9px; background: #f4f8ff; color: #3257b8; font-size: 12px; font-weight: 600; line-height: 1.45; }
+.chart-summary:empty { display: none; }
+.chart-box { position: relative; height: 290px; }
+.chart-box.doughnut { max-width: 320px; margin: 0 auto; }
+.chart-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: #8490a4; font-size: 13px; background: #fbfcfe; border: 1px dashed #dfe5ef; border-radius: 10px; }
+.chart-empty[hidden] { display: none; }
+
+/* Month lists */
+.report-panel { margin-bottom: 24px; overflow: hidden; scroll-margin-top: 90px; }
+.report-panel.flash { box-shadow: 0 0 0 3px #356df333; transition: box-shadow .4s; }
+.report-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding: 20px 22px 14px;
+}
+.report-head h3 { margin: 0; font-size: 15px; font-weight: 800; color: #172b4d; }
+.report-head p { margin: 4px 0 0; font-size: 12px; color: #8490a4; }
+.expand-btn {
+  border: 1px solid #dbe4f7; background: #edf3ff; color: #356df3; border-radius: 8px;
+  padding: 7px 12px; font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.expand-btn:hover { background: #dfe9ff; }
+
+.month-list { border-top: 1px solid #f0f2f6; }
+.month-row { border-bottom: 1px solid #f0f2f6; }
+.month-row:last-child { border-bottom: 0; }
+.month-row > summary {
+  display: grid; grid-template-columns: minmax(110px, 1.2fr) 1fr 1fr 24px; gap: 12px; align-items: center;
+  padding: 14px 22px; cursor: pointer; list-style: none; font-size: 12px; color: #53647e;
+}
+.month-row > summary::-webkit-details-marker { display: none; }
+.month-row > summary:hover { background: #fbfcff; }
+.month-row > summary .month-name { font-weight: 800; color: #172b4d; }
+.month-row > summary strong { color: #172b4d; text-align: right; font-size: 13px; }
+.month-row > summary i { color: #98a2b3; transition: transform .15s; }
+.month-row[open] > summary i { transform: rotate(180deg); }
+.month-row.empty > summary { cursor: default; opacity: .6; }
+.month-row.empty > summary i { visibility: hidden; }
+.month-body { padding: 0 22px 16px; overflow-x: auto; }
+
+.report-table, .month-body table { width: 100%; border-collapse: collapse; min-width: 560px; }
+.month-body th {
+  padding: 10px 12px; color: #98a2b3; background: #fbfcfe; font-size: 9px; font-weight: 800;
+  letter-spacing: .65px; text-align: left; white-space: nowrap;
+}
+.month-body td {
+  padding: 11px 12px; border-top: 1px solid #f0f2f6; color: #53647e; font-size: 11px; white-space: nowrap;
+}
+.month-body td.num, .month-body th.num { text-align: right; }
+.month-body .who strong { display: block; color: #172b4d; font-size: 12px; }
+.month-body .who small { color: #8490a4; font-size: 10px; }
+.month-total td { font-weight: 800; color: #172b4d; background: #fbfcfe; }
+
+.days-left { font-weight: 800; }
+.days-left.soon { color: #d98926; }
+.days-left.urgent { color: #d34c4c; }
+tr.expiring-soon td { background: #fffaf2; }
+
+.report-foot { margin: 6px 2px 30px; font-size: 11px; color: #98a2b3; }
+
+/* Sellers page: earning link cards + plan badges */
+.earning-link-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; margin: -10px 0 25px; }
+.earning-link-card {
+  position: relative; display: grid; gap: 6px; padding: 20px; background: #fff; text-decoration: none;
+  border: 1px solid #e9edf4; border-radius: 13px; color: inherit; transition: border-color .15s, box-shadow .15s;
+}
+.earning-link-card:hover { border-color: #b9ccf9; box-shadow: 0 8px 22px #356df314; }
+.earning-link-card > span { color: #8490a4; font-size: 11px; font-weight: 600; }
+.earning-link-card > strong { color: #172b4d; font-size: 25px; font-weight: 800; }
+.earning-link-card > small { color: #8490a4; font-size: 11px; }
+.earning-link-card > em {
+  margin-top: 4px; font-style: normal; font-size: 11px; font-weight: 800; color: #356df3;
+}
+.earning-link-card > i.icon { position: absolute; right: 19px; top: 20px; color: #356df3; font-size: 24px; opacity: .8; }
+
+.seller-plan.pro {
+  display: inline-block; padding: 4px 9px; border-radius: 999px; color: #1b6cf2; background: #e8f0ff; font-weight: 800;
+}
+.seller-plan.free {
+  display: inline-block; padding: 4px 9px; border-radius: 999px; color: #6f7c91; background: #f0f3f8; font-weight: 800;
+}
+
+@media (max-width: 1100px) { .report-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .chart-grid { grid-template-columns: 1fr; } }
+@media (max-width: 700px) {
+  .earning-link-grid { grid-template-columns: 1fr; margin-top: 0; }
+  .report-kpis { gap: 10px; }
+  .kpi-card { padding: 14px; }
+  .kpi-card > strong { font-size: 19px; }
+  .month-row > summary { grid-template-columns: 1fr auto 20px; padding: 13px 16px; }
+  .month-row > summary .month-meta { display: none; }
+  .month-body { padding: 0 14px 14px; }
+  .report-head { padding: 16px 16px 12px; }
+}
+
+/* Pro sellers cards on phones (card styles come from admin.css) */
+.expiring-soon-card { background: #fffaf2; }
+@media (max-width: 700px) {
+  #pro-sellers .seller-mobile-list { border-top: 1px solid #f0f2f6; }
+}

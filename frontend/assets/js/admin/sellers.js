@@ -13,6 +13,8 @@ import {
   getDocs
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
+import { loadEarningsData, money, planLabel } from "./earnings-data.js";
+
 const $ = (id) => document.getElementById(id);
 
 const tableBody = $("sellersTableBody");
@@ -86,7 +88,7 @@ function sellerRow(seller) {
       </td>
       <td>${escapeHTML(seller.businessName || "—")}</td>
       <td>${escapeHTML(seller.phone || "—")}</td>
-      <td><span class="seller-plan">${escapeHTML(seller.plan || "Free")}</span></td>
+      <td><span class="seller-plan ${planLabel(seller).toLowerCase()}">${planLabel(seller)}</span></td>
       <td>
         <span class="seller-status ${status}">
           ${status === "blocked" ? "Blocked" : "Active"}
@@ -124,7 +126,7 @@ function sellerMobileCard(seller) {
       <div class="seller-mobile-meta">
         <span>Business<strong>${escapeHTML(seller.businessName || "—")}</strong></span>
         <span>Phone<strong>${escapeHTML(seller.phone || "—")}</strong></span>
-        <span>Plan<strong>${escapeHTML(seller.plan || "Free")}</strong></span>
+        <span>Plan<strong>${planLabel(seller)}</strong></span>
         <span>Joined<strong>${escapeHTML(formatDate(seller.createdAt))}</strong></span>
       </div>
 
@@ -152,8 +154,10 @@ function renderSellers() {
     ].join(" ").toLowerCase();
 
     const matchesSearch = searchable.includes(searchTerm);
+    // The same dropdown filters by account status (active/blocked) or plan (free/pro).
     const matchesStatus = selectedStatus === "all" ||
-      selectedStatus === status;
+      selectedStatus === status ||
+      selectedStatus === planLabel(seller).toLowerCase();
 
     return matchesSearch && matchesStatus;
   });
@@ -186,6 +190,34 @@ function renderSellers() {
   mobileList.innerHTML = filtered.map(sellerMobileCard).join("");
 }
 
+/* Earning summary cards (revenue of all sellers + SellersPro Pro income). */
+async function loadEarningCards() {
+  $("cardSellerRevenue").textContent = "—";
+  $("cardProIncome").textContent = "—";
+  $("cardSellerRevenueSub").textContent = "Calculating...";
+  $("cardProIncomeSub").textContent = "Calculating...";
+
+  try {
+    const data = await loadEarningsData(allSellers);
+    const k = data.kpi;
+
+    $("cardSellerRevenue").textContent = money(k.sellerRevenueTotal);
+    $("cardSellerRevenueSub").textContent =
+      `This month ${money(k.sellerRevenueThisMonth)} · ${k.deliveredOrders} delivered orders`;
+
+    $("cardProIncome").textContent = money(k.totalIncome);
+    $("cardProIncomeSub").textContent =
+      `This month ${money(k.incomeThisMonth)} · ${k.activePro} active Pro, ${k.freeSellers} Free`;
+
+    if (data.warnings.length) showNotice(data.warnings.join(" "));
+
+  } catch (error) {
+    console.error("Earning cards error:", error);
+    $("cardSellerRevenueSub").textContent = "Could not load";
+    $("cardProIncomeSub").textContent = "Could not load";
+  }
+}
+
 async function loadSellers() {
   hideNotice();
 
@@ -213,6 +245,7 @@ async function loadSellers() {
     });
 
     renderSellers();
+    loadEarningCards();
 
   } catch (error) {
     console.error("Seller loading error:", error);

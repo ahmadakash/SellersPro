@@ -82,6 +82,18 @@ Login -> checks `adminUsers/{uid}`. Pages: dashboard, sellers, seller details/ex
 subscriptions, pricing, audit logs. Admin has read access to sellers' data and may change only the
 subscription fields of a profile.
 
+**Earning report (admin, read-only)**
+- Sellers page shows two cards: *Sellers' total revenue* (delivered orders of all sellers) and
+  *SellersPro income* (approved Pro payments). Each links to the month-wise list.
+- `Earning report` page: KPIs, 4 charts (income, seller growth, sellers' sales, Free vs Pro),
+  month-wise lists (click a month: who bought Pro / each seller's revenue / who joined),
+  current Pro sellers with days left, CSV + PDF export for the chosen period.
+- Dates: Pro income = month the Admin approved the payment; seller revenue = month of delivery.
+- Sellers list filter: All / Active / Blocked / Free plan / Pro plan (Pro = plan pro and not expired).
+- Data flow: `earnings-data.js` reads `users`, `payments` and ONE collection-group query on `orders`
+  (rule: `match /{path=**}/orders/{orderId}` = admin read only). Nothing is written.
+- CSV export neutralises spreadsheet formula injection (cells starting with = + - @).
+
 ---------------------------------------------------------------------------------------------
 
 ## 4. Permission matrix (what Firestore rules allow)
@@ -92,7 +104,8 @@ subscription fields of a profile.
 | `users/{uid}/subscriptionRequests` | no | read; create `pending` only | read; update decision fields |
 | `payments` | no | create own pending (validated); read own | read; verify (approve/reject) |
 | `platformSettings/billing` | no | read | read + write |
-| `auditLogs` | no | no | read |
+| `orders` (collection-group query) | no | via own path only | read (earning report) |
+| `auditLogs` | no | no | read (page removed from the admin menu) |
 | `adminUsers/{uid}` | no | own doc get | own doc get |
 | `publicStores/{uid}` | **get one** (no list) | write own | no |
 | `publicStores/{uid}/orderRequests` | **create only** (validated) | read/delete own | no |

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Earning Report | sellersPro Admin</title>
+
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="../../assets/css/dashboard.css">
+  <link rel="stylesheet" href="../../assets/css/admin.css">
+  <link rel="stylesheet" href="../../assets/css/earnings.css">
+</head>
+<body class="admin-dashboard">
+
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <a href="dashboard.html" class="brand">
+      <span class="brand-icon"><i class="bi bi-shop"></i></span>
+      <span>sellers<span class="brand-blue">Pro</span></span>
+    </a>
+
+    <div class="admin-mode-label">
+      <i class="bi bi-shield-lock-fill"></i> ADMIN CONTROL CENTER
+    </div>
+
+    <div class="nav-label">MANAGEMENT</div>
+    <nav class="side-nav">
+      <a class="nav-link" href="dashboard.html"><i class="bi bi-grid-1x2"></i><span>Overview</span></a>
+      <a class="nav-link" href="sellers.html"><i class="bi bi-people"></i><span>Sellers / Users</span></a>
+      <a class="nav-link active" href="earnings.html"><i class="bi bi-graph-up-arrow"></i><span>Earning report</span></a>
+      <a class="nav-link" href="subscriptions.html"><i class="bi bi-gem"></i><span>Subscriptions</span></a>
+      <a class="nav-link" href="payments.html"><i class="bi bi-wallet2"></i><span>Payment Requests</span></a>
+      <a class="nav-link" href="pricing.html"><i class="bi bi-tags"></i><span>Plans & Pricing</span></a>
+    </nav>
+
+
+    <div class="sidebar-bottom">
+      <div class="admin-sidebar-card">
+        <i class="bi bi-shield-check"></i>
+        <strong>Administrator</strong>
+        <p>Manage your SellersPro platform securely.</p>
+      </div>
+      <button class="nav-link logout-btn" id="adminLogoutBtn" type="button">
+        <i class="bi bi-box-arrow-left"></i><span>Log out</span>
+      </button>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <button class="menu-toggle" id="menuToggle" aria-label="Toggle menu">
+        <i class="bi bi-list"></i>
+      </button>
+
+      <div class="topbar-title">
+        <span class="eyebrow">SELLERSPRO ADMIN</span>
+        <h1>Earning report</h1>
+      </div>
+
+      <div class="admin-user-area">
+        <span class="admin-online-dot"></span>
+        <span class="admin-user-avatar"><i class="bi bi-shield-lock"></i></span>
+        <span class="admin-user-info">
+          <strong id="adminName">Administrator</strong>
+          <small id="adminEmailLabel">Loading...</small>
+        </span>
+      </div>
+    </header>
+
+    <section class="dashboard-content admin-content">
+      <div class="welcome-row">
+        <div>
+          <p class="eyebrow">EARNING REPORT</p>
+          <h2>Platform <span>Earnings &amp; Growth</span></h2>
+          <p class="muted">Month-wise Pro-plan income, sellers' sales and user growth.</p>
+        </div>
+
+        <div class="report-actions">
+          <select id="rangeSelect" aria-label="Report period">
+            <option value="12">Last 12 months</option>
+            <option value="year">This year</option>
+            <option value="all">All time</option>
+          </select>
+          <button class="admin-refresh-btn" id="refreshReportBtn" type="button">
+            <i class="bi bi-arrow-clockwise"></i> Refresh
+          </button>
+          <button class="admin-refresh-btn" id="exportCsvBtn" type="button" disabled>
+            <i class="bi bi-filetype-csv"></i> CSV
+          </button>
+          <button class="admin-refresh-btn solid" id="exportPdfBtn" type="button" disabled>
+            <i class="bi bi-file-earmark-pdf"></i> PDF
+          </button>
+        </div>
+      </div>
+
+      <div class="admin-alert" id="reportNotice" role="alert" hidden></div>
+
+      <div class="report-kpis" id="kpiGrid">
+        <div class="kpi-card"><span>SellersPro income (all time)</span><strong id="kpiTotalIncome">—</strong><small id="kpiIncomeTrend">Approved Pro payments</small><i class="bi bi-cash-coin"></i></div>
+        <div class="kpi-card"><span>Income this month</span><strong id="kpiIncomeMonth">—</strong><small id="kpiIncomePurchases">&nbsp;</small><i class="bi bi-calendar-check"></i></div>
+        <div class="kpi-card"><span>Active Pro sellers</span><strong id="kpiActivePro">—</strong><small id="kpiConversion">&nbsp;</small><i class="bi bi-gem"></i></div>
+        <div class="kpi-card"><span>Expiring in 30 days</span><strong id="kpiExpiring">—</strong><small>Renewal chances</small><i class="bi bi-hourglass-split"></i></div>
+        <div class="kpi-card"><span>Total sellers</span><strong id="kpiSellers">—</strong><small id="kpiNewSellers">&nbsp;</small><i class="bi bi-people"></i></div>
+        <div class="kpi-card"><span>Free sellers</span><strong id="kpiFree">—</strong><small>Upgrade potential</small><i class="bi bi-person"></i></div>
+        <div class="kpi-card"><span>Sellers' sales (all time)</span><strong id="kpiSellerRevenue">—</strong><small id="kpiSellerOrders">Delivered orders</small><i class="bi bi-bag-check"></i></div>
+        <div class="kpi-card"><span>Sellers' sales this month</span><strong id="kpiSellerRevenueMonth">—</strong><small>By delivery date</small><i class="bi bi-graph-up"></i></div>
+      </div>
+
+      <div class="chart-grid">
+        <section class="panel chart-panel">
+          <div class="chart-head">
+            <h3>SellersPro income</h3>
+            <p>Each bar = money SellersPro earned from Pro plans in that month.</p>
+          </div>
+          <p class="chart-summary" id="incomeSummary"></p>
+          <div class="chart-box"><canvas id="incomeChart"></canvas><div class="chart-empty" id="incomeEmpty" hidden>No Pro income in this period yet.</div></div>
+        </section>
+
+        <section class="panel chart-panel">
+          <div class="chart-head">
+            <h3>New sellers each month</h3>
+            <p>Each bar = sellers who joined that month. Green = same or more than last month, orange = fewer.</p>
+          </div>
+          <p class="chart-summary" id="growthSummary"></p>
+          <div class="chart-box"><canvas id="growthChart"></canvas><div class="chart-empty" id="growthEmpty" hidden>No new sellers in this period yet.</div></div>
+        </section>
+
+        <section class="panel chart-panel">
+          <div class="chart-head">
+            <h3>Sellers' sales</h3>
+            <p>Each bar = total delivered-order sales of all sellers in that month.</p>
+          </div>
+          <p class="chart-summary" id="salesSummary"></p>
+          <div class="chart-box"><canvas id="salesChart"></canvas><div class="chart-empty" id="salesEmpty" hidden>No delivered sales in this period yet.</div></div>
+        </section>
+
+        <section class="panel chart-panel">
+          <div class="chart-head">
+            <h3>Free vs Pro sellers</h3>
+            <p>How many sellers are on each plan right now.</p>
+          </div>
+          <p class="chart-summary" id="planSummary"></p>
+          <div class="chart-box doughnut"><canvas id="planChart"></canvas><div class="chart-empty" id="planEmpty" hidden>No sellers yet.</div></div>
+        </section>
+      </div>
+
+      <section class="panel report-panel" id="pro-income">
+        <div class="report-head">
+          <div>
+            <h3>SellersPro income: Pro plan sales</h3>
+            <p>Month-wise total of Pro plans sold. Click a month to see who bought.</p>
+          </div>
+          <button class="expand-btn" type="button" data-expand="proIncomeList">Expand all</button>
+        </div>
+        <div class="month-list" id="proIncomeList"></div>
+      </section>
+
+      <section class="panel report-panel" id="seller-revenue">
+        <div class="report-head">
+          <div>
+            <h3>Sellers' revenue: all sellers</h3>
+            <p>Month-wise delivered sales of every seller. Click a month to see each seller's revenue.</p>
+          </div>
+          <button class="expand-btn" type="button" data-expand="sellerRevenueList">Expand all</button>
+        </div>
+        <div class="month-list" id="sellerRevenueList"></div>
+      </section>
+
+      <section class="panel report-panel" id="growth">
+        <div class="report-head">
+          <div>
+            <h3>User growth</h3>
+            <p>Are users increasing or decreasing? New sellers per month. Click a month to see who joined.</p>
+          </div>
+          <button class="expand-btn" type="button" data-expand="growthList">Expand all</button>
+        </div>
+        <div class="month-list" id="growthList"></div>
+      </section>
+
+      <section class="panel report-panel" id="pro-sellers">
+        <div class="report-head">
+          <div>
+            <h3>Current Pro sellers</h3>
+            <p>Active subscriptions, soonest expiry first. Expiring within 30 days are highlighted.</p>
+          </div>
+        </div>
+        <div class="seller-table-wrap">
+          <table class="seller-table report-table">
+            <thead>
+              <tr><th>SELLER</th><th>BUSINESS</th><th>PLAN</th><th>VALID UNTIL</th><th>DAYS LEFT</th><th></th></tr>
+            </thead>
+            <tbody id="proSellersBody"></tbody>
+          </table>
+        </div>
+
+        <!-- Phones: the table is hidden below 700px, so cards are shown instead -->
+        <div class="seller-mobile-list" id="proSellersMobile"></div>
+      </section>
+
+      <p class="report-foot" id="reportFoot">Loading report...</p>
+    </section>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+<script type="module" src="../../assets/js/admin/earnings.js"></script>
+</body>
+</html>

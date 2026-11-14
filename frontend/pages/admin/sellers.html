@@ -10,6 +10,7 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
   <link rel="stylesheet" href="../../assets/css/dashboard.css">
   <link rel="stylesheet" href="../../assets/css/admin.css">
+  <link rel="stylesheet" href="../../assets/css/earnings.css">
 </head>
 <body class="admin-dashboard">
 
@@ -30,15 +31,12 @@
     <nav class="side-nav">
       <a class="nav-link" href="dashboard.html"><i class="bi bi-grid-1x2"></i><span>Overview</span></a>
       <a class="nav-link active" href="sellers.html"><i class="bi bi-people"></i><span>Sellers / Users</span></a>
+      <a class="nav-link" href="earnings.html"><i class="bi bi-graph-up-arrow"></i><span>Earning report</span></a>
       <a class="nav-link" href="subscriptions.html"><i class="bi bi-gem"></i><span>Subscriptions</span></a>
       <a class="nav-link" href="payments.html"><i class="bi bi-wallet2"></i><span>Payment Requests</span></a>
       <a class="nav-link" href="pricing.html"><i class="bi bi-tags"></i><span>Plans & Pricing</span></a>
     </nav>
 
-    <div class="nav-label admin-nav-label">SECURITY & RECORDS</div>
-    <nav class="side-nav">
-      <a class="nav-link" href="audit-logs.html"><i class="bi bi-clock-history"></i><span>Admin Activity</span></a>
-    </nav>
 
     <div class="sidebar-bottom">
       <div class="admin-sidebar-card">
@@ -105,11 +103,29 @@
         </div>
       </div>
 
+      <div class="earning-link-grid">
+        <a class="earning-link-card" href="earnings.html#seller-revenue">
+          <span>Sellers' total revenue (all users)</span>
+          <strong id="cardSellerRevenue">—</strong>
+          <small id="cardSellerRevenueSub">Calculating...</small>
+          <em>View month-wise revenue list <i class="bi bi-arrow-right"></i></em>
+          <i class="icon bi bi-bag-check"></i>
+        </a>
+
+        <a class="earning-link-card" href="earnings.html#pro-income">
+          <span>SellersPro income from Pro plans</span>
+          <strong id="cardProIncome">—</strong>
+          <small id="cardProIncomeSub">Calculating...</small>
+          <em>View month-wise Pro sellers list <i class="bi bi-arrow-right"></i></em>
+          <i class="icon bi bi-gem"></i>
+        </a>
+      </div>
+
       <div class="panel sellers-panel">
         <div class="sellers-toolbar">
           <div>
             <h3>Seller directory</h3>
-            <p>Search and review registered seller accounts.</p>
+            <p>Search and review registered seller accounts. Filter by status or plan.</p>
           </div>
 
           <div class="seller-filters">
@@ -122,6 +138,8 @@
               <option value="all">All accounts</option>
               <option value="active">Active</option>
               <option value="blocked">Blocked</option>
+              <option value="free">Free plan</option>
+              <option value="pro">Pro plan</option>
             </select>
           </div>
         </div>
