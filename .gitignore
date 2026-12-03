@@ -3,4 +3,5 @@ node_modules/
 *.log
 .env
 .env.*
-frontend/assets/js/config/firebase-config.js
+backend/config/firebase-config.js
+dist/

@@ -1,20 +1,18 @@
 
-import { auth, db } from "../config/firebase.js";
-import { isPhoneTaken, moveLoginIndex, toLocalBdPhone } from "../services/auth-service.js";
-
 import {
-  onAuthStateChanged,
-  signOut,
-  sendPasswordResetEmail
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
+  isPhoneTaken,
+  moveLoginIndex,
+  toLocalBdPhone,
+  resetPassword as sendPasswordReset,
+  logoutUser
+} from "../../../backend/auth/auth-service.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
 import {
-  doc,
-  getDoc,
-  setDoc,
-  updateDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+  getUserProfile,
+  saveBusinessProfile,
+  saveAccountName,
+  saveNotificationPreferences as saveNotificationPreferencesToProfile
+} from "../../../backend/users/profile-service.js";
 
 // ========================================
 // SellersPro Settings
@@ -88,14 +86,6 @@ function setButtonLoading(button, loading, loadingText = "Saving...") {
 // Firestore profile reference
 // ========================================
 
-function getUserDocRef() {
-  if (!currentUser) {
-    throw new Error("You must be logged in.");
-  }
-
-  return doc(db, "users", currentUser.uid);
-}
-
 // ========================================
 // Load Settings
 // ========================================
@@ -104,9 +94,7 @@ async function loadSettings(user) {
   currentUser = user;
 
   try {
-    const snapshot = await getDoc(getUserDocRef());
-
-    profileData = snapshot.exists() ? snapshot.data() : {};
+    profileData = (await getUserProfile(currentUser.uid)) || {};
 
     const displayName =
       profileData.fullName ||
@@ -207,26 +195,12 @@ async function saveBusinessInformation(event) {
   setButtonLoading(button, true);
 
   try {
-    const updates = {
+    const updates = await saveBusinessProfile(currentUser, {
       businessName,
-      name: ownerName,
-      fullName: ownerName,
+      ownerName,
       phone: newLocal || phone,
-      businessAddress: address,
-      updatedAt: serverTimestamp()
-    };
-
-    const ref = getUserDocRef();
-    const snapshot = await getDoc(ref);
-
-    if (snapshot.exists()) {
-      await updateDoc(ref, updates);
-    } else {
-      await setDoc(ref, {
-        ...updates,
-        email: currentUser.email || ""
-      });
-    }
+      address
+    });
 
     // Keep "mobile number + password" sign-in pointing at the new number.
     try {
@@ -288,25 +262,7 @@ async function saveAccountInformation(event) {
   setButtonLoading(button, true);
 
   try {
-    const updates = {
-      name,
-      fullName: name,
-      updatedAt: serverTimestamp()
-    };
-
-    const ref = getUserDocRef();
-    const snapshot = await getDoc(ref);
-
-    if (snapshot.exists()) {
-      await updateDoc(ref, updates);
-    } else {
-      await setDoc(ref, {
-        ...updates,
-        email: currentUser.email || "",
-        businessName: "",
-        phone: ""
-      });
-    }
+    const updates = await saveAccountName(currentUser, name);
 
     profileData = { ...profileData, ...updates };
 
@@ -356,21 +312,7 @@ async function saveNotificationPreferences(event) {
       orderAlerts: $("orderAlerts").checked
     };
 
-    const ref = getUserDocRef();
-    const snapshot = await getDoc(ref);
-
-    if (snapshot.exists()) {
-      await updateDoc(ref, {
-        notificationPreferences,
-        updatedAt: serverTimestamp()
-      });
-    } else {
-      await setDoc(ref, {
-        email: currentUser.email || "",
-        notificationPreferences,
-        updatedAt: serverTimestamp()
-      });
-    }
+    await saveNotificationPreferencesToProfile(currentUser, notificationPreferences);
 
     profileData = {
       ...profileData,
@@ -411,7 +353,7 @@ async function resetPassword() {
   setButtonLoading(button, true, "Sending...");
 
   try {
-    await sendPasswordResetEmail(auth, email);
+    await sendPasswordReset(email);
 
     showNotice(
       `Password reset email sent to ${email}. Check your inbox and spam folder.`,
@@ -513,7 +455,7 @@ function setupLogout() {
     if (button) button.disabled = true;
 
     try {
-      await signOut(auth);
+      await logoutUser();
       window.location.href = "../auth/login.html";
     } catch (error) {
       console.error("Logout failed:", error);
@@ -554,7 +496,7 @@ function initializeSettings() {
   setupProfileShortcut();
   setupLogout();
 
-  onAuthStateChanged(auth, async (user) => {
+  watchAuthState(async (user) => {
     if (!user) {
       window.location.href = "../auth/login.html";
       return;

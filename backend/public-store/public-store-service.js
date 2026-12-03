@@ -98,3 +98,17 @@ export async function setAcceptingOrders(uid, accepting) {
     updatedAt: serverTimestamp()
   });
 }
+
+/** Is the seller's public order link switched on? (true when the store document does not exist yet) */
+export async function isAcceptingOrders(uid) {
+  const store = await getDoc(doc(db, "publicStores", uid));
+
+  return store.exists() ? store.data().acceptingOrders !== false : true;
+}
+
+/** The public catalog of a store (publicStores/{storeId}), or null when it does not exist. */
+export async function getPublicStore(storeId) {
+  const snapshot = await getDoc(doc(db, "publicStores", storeId));
+
+  return snapshot.exists() ? snapshot.data() : null;
+}

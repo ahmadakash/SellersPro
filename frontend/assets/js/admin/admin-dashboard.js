@@ -1,23 +1,9 @@
-import { auth, db } from "../config/firebase.js";
-
-import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  where
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getVerifiedAdmin } from "../../../backend/admin/admin-auth-service.js";
+import { loadPlatformStats } from "../../../backend/admin/dashboard-service.js";
 
 const $ = (id) => document.getElementById(id);
-
-/* Change this if your payment requests live in a different collection */
-const PAYMENT_COLLECTION = "payments";
 
 const sidebar = $("sidebar");
 const overlay = $("sidebarOverlay");
@@ -44,7 +30,7 @@ logoutButton.addEventListener("click", async () => {
   logoutButton.disabled = true;
 
   try {
-    await signOut(auth);
+    await logoutUser();
     window.location.replace("login.html");
   } catch (error) {
     console.error("Admin logout error:", error);
@@ -123,19 +109,11 @@ async function loadStats() {
   hideNotice();
   setLoadingStats();
 
-  const [sellersResult, pendingResult] = await Promise.allSettled([
-    getDocs(collection(db, "users")),
-    getDocs(
-      query(collection(db, PAYMENT_COLLECTION), where("status", "==", "pending"))
-    )
-  ]);
+  const [sellersResult, pendingResult] = await loadPlatformStats();
 
   // ---- Sellers: total, blocked, active subscriptions ----
   if (sellersResult.status === "fulfilled") {
-    const sellers = sellersResult.value.docs.map((item) => ({
-      id: item.id,
-      ...item.data()
-    }));
+    const sellers = sellersResult.value;
 
     const stats = computeSellerStats(sellers);
 
@@ -157,7 +135,7 @@ async function loadStats() {
 
   // ---- Pending payment requests ----
   if (pendingResult.status === "fulfilled") {
-    const count = pendingResult.value.size;
+    const count = pendingResult.value;
 
     setStat("pendingRequests", formatNumber(count));
     setPendingBadge(count);
@@ -178,28 +156,17 @@ async function loadStats() {
    Auth
 --------------------------------------------- */
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("login.html");
     return;
   }
 
   try {
-    const adminSnapshot = await getDoc(doc(db, "adminUsers", user.uid));
+    const adminData = await getVerifiedAdmin(user.uid);
 
-    if (!adminSnapshot.exists()) {
-      await signOut(auth);
-      window.location.replace("login.html");
-      return;
-    }
-
-    const adminData = adminSnapshot.data();
-
-    if (
-      adminData.active !== true ||
-      !["superadmin", "admin"].includes(adminData.role)
-    ) {
-      await signOut(auth);
+    if (!adminData) {
+      await logoutUser();
       window.location.replace("login.html");
       return;
     }

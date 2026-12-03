@@ -7,26 +7,16 @@
  * re-broadcasts the data with a "sellerspro:requests" event for other modules.
  */
 
-import { auth, db } from "../config/firebase.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
 
-import {
-  onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  limit,
-  onSnapshot,
-  query
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { subscribeToOrderRequests } from "../../../backend/orders/order-request-service.js";
 
 import {
   getSmartLink,
+  isAcceptingOrders,
   setAcceptingOrders,
   syncPublicStore
-} from "./public-store.js";
+} from "../../../backend/public-store/public-store-service.js";
 
 const LISTEN_LIMIT = 100;
 
@@ -67,14 +57,10 @@ function renderCount(count, capped) {
 function startListener(uid) {
   if (stopRequests) stopRequests();
 
-  stopRequests = onSnapshot(
-    query(collection(db, "publicStores", uid, "orderRequests"), limit(LISTEN_LIMIT)),
-    (snapshot) => {
-      const requests = snapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data()
-      }));
-
+  stopRequests = subscribeToOrderRequests(
+    uid,
+    LISTEN_LIMIT,
+    (requests) => {
       window.__sellersProRequests = requests;
       renderCount(requests.length, requests.length >= LISTEN_LIMIT);
 
@@ -105,8 +91,7 @@ async function prepareSmartLink(uid) {
   try {
     await syncPublicStore(uid);
 
-    const store = await getDoc(doc(db, "publicStores", uid));
-    const accepting = store.exists() ? store.data().acceptingOrders !== false : true;
+    const accepting = await isAcceptingOrders(uid);
 
     all("[data-accepting-toggle]").forEach((toggle) => {
       toggle.checked = accepting;
@@ -204,7 +189,7 @@ document.addEventListener("change", async (event) => {
   }
 });
 
-onAuthStateChanged(auth, (user) => {
+watchAuthState((user) => {
   if (!user) {
     if (stopRequests) stopRequests();
     stopRequests = null;

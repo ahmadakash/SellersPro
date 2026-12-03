@@ -1,20 +1,9 @@
-import { auth, db } from "../config/firebase.js";
-
-import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  doc,
-  getDoc,
-  setDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getVerifiedAdmin } from "../../../backend/admin/admin-auth-service.js";
+import { getPlatformPricing, savePlatformPricing } from "../../../backend/admin/pricing-service.js";
 
 const $ = (id) => document.getElementById(id);
-
-const pricingRef = doc(db, "platformSettings", "billing");
 
 let currentAdmin = null;
 
@@ -53,15 +42,15 @@ function displayPricing(data) {
 }
 
 async function loadPricing() {
-  const snapshot = await getDoc(pricingRef);
+  const savedPricing = await getPlatformPricing();
 
-  const data = snapshot.exists()
-    ? { ...DEFAULT_PRICING, ...snapshot.data() }
+  const data = savedPricing
+    ? { ...DEFAULT_PRICING, ...savedPricing }
     : DEFAULT_PRICING;
 
   displayPricing(data);
 
-  if (snapshot.exists() && data.updatedAt?.toDate) {
+  if (savedPricing && data.updatedAt?.toDate) {
     $("pricingUpdatedAt").textContent =
       `Last updated: ${data.updatedAt.toDate().toLocaleString()}`;
   } else {
@@ -97,15 +86,11 @@ async function savePricing(event) {
     '<span class="spinner-border spinner-border-sm"></span> Saving...';
 
   try {
-    await setDoc(pricingRef, {
+    await savePlatformPricing(currentAdmin, {
       monthlyPrice,
       yearlyPrice,
-      freeOrderLimit,
-      currency: "BDT",
-      updatedAt: serverTimestamp(),
-      updatedBy: currentAdmin.uid,
-      updatedByEmail: currentAdmin.email || ""
-    }, { merge: true });
+      freeOrderLimit
+    });
 
     displayPricing({
       monthlyPrice,
@@ -181,7 +166,7 @@ $("sidebarOverlay").addEventListener("click", () => {
 
 $("adminLogoutBtn").addEventListener("click", async () => {
   try {
-    await signOut(auth);
+    await logoutUser();
     window.location.replace("login.html");
   } catch (error) {
     console.error(error);
@@ -191,30 +176,17 @@ $("adminLogoutBtn").addEventListener("click", async () => {
 
 /* Admin authentication */
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("login.html");
     return;
   }
 
   try {
-    const adminSnapshot = await getDoc(
-      doc(db, "adminUsers", user.uid)
-    );
+    const adminData = await getVerifiedAdmin(user.uid);
 
-    if (!adminSnapshot.exists()) {
-      await signOut(auth);
-      window.location.replace("login.html");
-      return;
-    }
-
-    const adminData = adminSnapshot.data();
-
-    if (
-      adminData.active !== true ||
-      !["superadmin", "admin"].includes(adminData.role)
-    ) {
-      await signOut(auth);
+    if (!adminData) {
+      await logoutUser();
       window.location.replace("login.html");
       return;
     }

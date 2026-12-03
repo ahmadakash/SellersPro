@@ -1,12 +1,17 @@
 
 // this file is backend-agnostic and can be used with any backend, but it currently uses Firebase Firestore for data storage and Firebase Auth for authentication.
 
-import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import { getDoc } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { getUserProfile } from "../../../backend/users/profile-service.js";
+import {
+  listProducts,
+  createProduct,
+  updateProduct,
+  deleteProduct
+} from "../../../backend/products/product-service.js";
 
 // Replace the existing onAuthStateChanged block with this:
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("../auth/login.html");
     return;
@@ -15,10 +20,9 @@ onAuthStateChanged(auth, async (user) => {
   currentUser = user;
 
   try {
-    const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+    const profile = await getUserProfile(user.uid);
 
-    if (profileSnapshot.exists()) {
-      const profile = profileSnapshot.data();
+    if (profile) {
       $("userName").textContent =
         profile.name || user.displayName || user.email || "Seller";
       $("userBusiness").textContent = profile.businessName || "My business";
@@ -38,20 +42,9 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 
-import {
-  collection,
-  doc,
-  addDoc,
-  getDocs,
-  updateDoc,
-  deleteDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
 
-import { auth, db } from "../config/firebase.js";
-import { logoutUser } from "../services/auth-service.js";
-
-import { syncPublicStore } from "../services/public-store.js";
+import { syncPublicStore } from "../../../backend/public-store/public-store-service.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -94,14 +87,9 @@ function money(value) {
   })}`;
 }
 
-function productCollection() {
+function currentUserId() {
   if (!currentUser) throw new Error("Please sign in first.");
-  return collection(db, "users", currentUser.uid, "products");
-}
-
-function productDocument(productId) {
-  if (!currentUser) throw new Error("Please sign in first.");
-  return doc(db, "users", currentUser.uid, "products", productId);
+  return currentUser.uid;
 }
 
 function openModal(product = null) {
@@ -231,12 +219,7 @@ async function loadProducts() {
   emptyState.hidden = true;
 
   try {
-    const snapshot = await getDocs(productCollection());
-
-    products = snapshot.docs.map((item) => ({
-      id: item.id,
-      ...item.data()
-    }));
+    products = await listProducts(currentUserId());
 
     products.sort((a, b) => {
       const aTime = a.createdAt?.toMillis?.() || 0;
@@ -308,8 +291,7 @@ function getFormData() {
     costPrice,
     stock,
     lowStockThreshold,
-    description,
-    updatedAt: serverTimestamp()
+    description
   };
 }
 
@@ -342,12 +324,9 @@ form.addEventListener("submit", async (event) => {
     saveButton.textContent = productId ? "Updating..." : "Saving...";
 
     if (productId) {
-      await updateDoc(productDocument(productId), data);
+      await updateProduct(currentUserId(), productId, data);
     } else {
-      await addDoc(productCollection(), {
-        ...data,
-        createdAt: serverTimestamp()
-      });
+      await createProduct(currentUserId(), data);
     }
 
     modal.hidden = true;
@@ -386,7 +365,7 @@ tableBody.addEventListener("click", async (event) => {
     button.disabled = true;
 
     try {
-      await deleteDoc(productDocument(product.id));
+      await deleteProduct(currentUserId(), product.id);
       products = products.filter((item) => item.id !== product.id);
       renderProducts();
       showMessage("Product deleted successfully.");
@@ -436,7 +415,7 @@ document.querySelectorAll("[data-coming-soon]").forEach((element) => {
   });
 });
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("../auth/login.html");
     return;
@@ -448,13 +427,9 @@ onAuthStateChanged(auth, async (user) => {
     ($("userName").textContent.trim().charAt(0) || "S").toUpperCase();
 
   try {
-    const { getDoc } = await import(
-      "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js"
-    );
-    const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+    const profile = await getUserProfile(user.uid);
 
-    if (profileSnapshot.exists()) {
-      const profile = profileSnapshot.data();
+    if (profile) {
       $("userName").textContent = profile.name || user.displayName || user.email || "Seller";
       $("userBusiness").textContent = profile.businessName || "My business";
       $("userAvatar").textContent =

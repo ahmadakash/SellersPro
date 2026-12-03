@@ -1,16 +1,7 @@
-import { auth, db } from "../config/firebase.js";
-
-import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getVerifiedAdmin } from "../../../backend/admin/admin-auth-service.js";
+import { listSubscriptionApplications } from "../../../backend/admin/subscription-service.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -92,18 +83,7 @@ function hideFeedback() {
 }
 
 async function verifyAdmin(user) {
-  const adminSnap = await getDoc(
-    doc(db, "adminUsers", user.uid)
-  );
-
-  if (!adminSnap.exists()) return null;
-
-  const admin = adminSnap.data();
-
-  return admin.active === true &&
-    ["admin", "superadmin"].includes(admin.role)
-    ? admin
-    : null;
+  return getVerifiedAdmin(user.uid);
 }
 
 /* Fill the admin profile shown at the top right (name + email) */
@@ -141,46 +121,7 @@ async function loadApplications() {
   hideFeedback();
 
   try {
-    const usersSnapshot = await getDocs(
-      collection(db, "users")
-    );
-
-    const sellerDocuments = usersSnapshot.docs;
-
-    const sellerApplications = await Promise.all(
-      sellerDocuments.map(async (sellerDoc) => {
-        const sellerUid = sellerDoc.id;
-        const sellerProfile = sellerDoc.data();
-
-        try {
-          const requestSnapshot = await getDocs(
-            collection(
-              db,
-              "users",
-              sellerUid,
-              "subscriptionRequests"
-            )
-          );
-
-          return requestSnapshot.docs.map((requestDoc) => ({
-            id: requestDoc.id,
-            sellerUid,
-            sellerProfile,
-            ...requestDoc.data()
-          }));
-
-        } catch (error) {
-          console.error(
-            `Could not load subscription requests for ${sellerUid}:`,
-            error
-          );
-
-          return [];
-        }
-      })
-    );
-
-    allApplications = sellerApplications.flat();
+    allApplications = await listSubscriptionApplications();
 
     allApplications.sort((a, b) =>
       getDateValue(b.createdAt || b.submittedAt) -
@@ -471,7 +412,7 @@ $("filterButtons").addEventListener("click", (event) => {
 $("refreshBtn").addEventListener("click", loadApplications);
 
 $("adminLogoutBtn").addEventListener("click", async () => {
-  await signOut(auth);
+  await logoutUser();
   window.location.replace("login.html");
 });
 
@@ -489,7 +430,7 @@ $("sidebarOverlay")?.addEventListener("click", () => {
    AUTH CHECK
 ========================================= */
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.href = "login.html";
     return;
@@ -502,7 +443,7 @@ onAuthStateChanged(auth, async (user) => {
     const admin = await verifyAdmin(user);
 
     if (!admin) {
-      await signOut(auth);
+      await logoutUser();
       window.location.href = "login.html";
       return;
     }

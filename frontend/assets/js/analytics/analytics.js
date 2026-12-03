@@ -1,19 +1,8 @@
 
-import { auth, db } from "../config/firebase.js";
-
-import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getUserProfile, saveProfileBasicsMerged } from "../../../backend/users/profile-service.js";
+import { loadAnalyticsData } from "../../../backend/analytics/analytics-service.js";
 
 /* =========================================================
    sellersPro Analytics
@@ -152,7 +141,7 @@ function bindUI() {
 // Bind buttons first, so they work even if data loading fails.
 bindUI();
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("../auth/login.html");
     return;
@@ -181,10 +170,7 @@ onAuthStateChanged(auth, async (user) => {
 /* ---------------- Seller profile ---------------- */
 
 async function loadProfile() {
-  const profileRef = doc(db, "users", currentUser.uid);
-  const snapshot = await getDoc(profileRef);
-
-  profileData = snapshot.exists() ? snapshot.data() : {};
+  profileData = (await getUserProfile(currentUser.uid)) || {};
 
   const name =
     profileData.name ||
@@ -235,23 +221,10 @@ function fillProfileForm() {
 async function loadBusinessData() {
   const userId = currentUser.uid;
 
-  const ordersRef = collection(db, "users", userId, "orders");
-  const productsRef = collection(db, "users", userId, "products");
+  const { orders, products } = await loadAnalyticsData(userId);
 
-  const [ordersSnapshot, productsSnapshot] = await Promise.all([
-    getDocs(ordersRef),
-    getDocs(productsRef)
-  ]);
-
-  allOrders = ordersSnapshot.docs.map((snapshot) => ({
-    id: snapshot.id,
-    ...snapshot.data()
-  }));
-
-  allProducts = productsSnapshot.docs.map((snapshot) => ({
-    id: snapshot.id,
-    ...snapshot.data()
-  }));
+  allOrders = orders;
+  allProducts = products;
 }
 
 /* ---------------- Date filters ---------------- */
@@ -944,7 +917,7 @@ function setupNavigation() {
 
   $("logoutBtn")?.addEventListener("click", async () => {
     try {
-      await signOut(auth);
+      await logoutUser();
       window.location.replace("../auth/login.html");
     } catch (error) {
       console.error("Logout error:", error);
@@ -1029,11 +1002,7 @@ function setupProfileModal() {
     setProfileFeedback("Saving...");
 
     try {
-      await setDoc(
-        doc(db, "users", currentUser.uid),
-        { name, businessName, phone, updatedAt: serverTimestamp() },
-        { merge: true }
-      );
+      await saveProfileBasicsMerged(currentUser.uid, { name, businessName, phone });
 
       await loadProfile();
       closeProfile();

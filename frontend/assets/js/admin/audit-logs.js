@@ -1,16 +1,7 @@
-import { auth, db } from "../config/firebase.js";
-
-import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getVerifiedAdmin } from "../../../backend/admin/admin-auth-service.js";
+import { listAuditLogs } from "../../../backend/admin/audit-log-service.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -77,22 +68,7 @@ function showFeedback(message) {
 }
 
 async function verifyAdmin(user) {
-  const snapshot = await getDoc(
-    doc(db, "adminUsers", user.uid)
-  );
-
-  if (!snapshot.exists()) return null;
-
-  const data = snapshot.data();
-
-  if (
-    data.active !== true ||
-    !["admin", "superadmin"].includes(data.role)
-  ) {
-    return null;
-  }
-
-  return data;
+  return getVerifiedAdmin(user.uid);
 }
 
 async function loadLogs() {
@@ -102,14 +78,7 @@ async function loadLogs() {
   $("auditFeedback").hidden = true;
 
   try {
-    const snapshot = await getDocs(
-      collection(db, "auditLogs")
-    );
-
-    allLogs = snapshot.docs.map((item) => ({
-      id: item.id,
-      ...item.data()
-    }));
+    allLogs = await listAuditLogs();
 
     allLogs.sort((a, b) => {
       return getTimestamp(b.createdAt || b.timestamp) -
@@ -239,7 +208,7 @@ $("sidebarOverlay").addEventListener("click", () => {
 
 $("adminLogoutBtn").addEventListener("click", async () => {
   try {
-    await signOut(auth);
+    await logoutUser();
     window.location.replace("login.html");
   } catch (error) {
     console.error(error);
@@ -247,7 +216,7 @@ $("adminLogoutBtn").addEventListener("click", async () => {
   }
 });
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("login.html");
     return;
@@ -257,7 +226,7 @@ onAuthStateChanged(auth, async (user) => {
     const adminData = await verifyAdmin(user);
 
     if (!adminData) {
-      await signOut(auth);
+      await logoutUser();
       window.location.replace("login.html");
       return;
     }

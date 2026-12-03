@@ -5,19 +5,11 @@
  * Admin access is verified here AND enforced by Firestore rules.
  */
 
-import { auth, db } from "../config/firebase.js";
-
-import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  doc,
-  getDoc
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
-
-import { loadEarningsData, money } from "./earnings-data.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getVerifiedAdmin } from "../../../backend/admin/admin-auth-service.js";
+import { loadEarningsData } from "../../../backend/admin/earnings-data.js";
+import { money } from "./admin-format.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -735,7 +727,7 @@ document.addEventListener("click", (event) => {
 window.addEventListener("hashchange", focusHashSection);
 
 $("adminLogoutBtn").addEventListener("click", async () => {
-  await signOut(auth);
+  await logoutUser();
   window.location.replace("login.html");
 });
 
@@ -749,18 +741,17 @@ $("sidebarOverlay").addEventListener("click", () => {
   $("sidebarOverlay").classList.remove("show");
 });
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("login.html");
     return;
   }
 
   try {
-    const adminSnapshot = await getDoc(doc(db, "adminUsers", user.uid));
-    const admin = adminSnapshot.exists() ? adminSnapshot.data() : null;
+    const admin = await getVerifiedAdmin(user.uid);
 
-    if (!admin || admin.active !== true || !["superadmin", "admin"].includes(admin.role)) {
-      await signOut(auth);
+    if (!admin) {
+      await logoutUser();
       window.location.replace("login.html");
       return;
     }

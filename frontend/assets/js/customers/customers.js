@@ -1,29 +1,19 @@
 
-import { onAuthStateChanged } from
-  "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getUserProfile, updateUserProfile } from "../../../backend/users/profile-service.js";
 import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
-
-import { auth, db } from "../config/firebase.js";
-import { logoutUser } from "../services/auth-service.js";
+  listCustomers,
+  createCustomer,
+  updateCustomer,
+  deleteCustomer
+} from "../../../backend/customers/customer-service.js";
 
 const $ = (id) => document.getElementById(id);
 
 let currentUser = null;
 let currentProfile = {};
 let customers = [];
-
-const customerCollection = () =>
-  collection(db, "users", currentUser.uid, "customers");
 
 function showNotice(message, type = "error") {
   const notice = $("customersNotice");
@@ -134,12 +124,7 @@ function renderCustomers() {
 }
 
 async function loadCustomers() {
-  const snapshot = await getDocs(customerCollection());
-
-  customers = snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  }));
+  customers = await listCustomers(currentUser.uid);
 
   customers.sort((a, b) =>
     String(a.name || "").localeCompare(String(b.name || ""))
@@ -208,7 +193,7 @@ async function handleCustomerAction(event) {
     deleteButton.disabled = true;
 
     try {
-      await deleteDoc(doc(db, "users", currentUser.uid, "customers", customer.id));
+      await deleteCustomer(currentUser.uid, customer.id);
       await loadCustomers();
       showNotice("Customer deleted successfully.", "success");
     } catch (error) {
@@ -244,16 +229,9 @@ $("customerForm").addEventListener("submit", async (event) => {
 
   try {
     if (id) {
-      await updateDoc(
-        doc(db, "users", currentUser.uid, "customers", id),
-        { ...customer, updatedAt: serverTimestamp() }
-      );
+      await updateCustomer(currentUser.uid, id, customer);
     } else {
-      await addDoc(customerCollection(), {
-        ...customer,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
+      await createCustomer(currentUser.uid, customer);
     }
 
     closeCustomerModal();
@@ -312,11 +290,10 @@ $("profileForm").addEventListener("submit", async (event) => {
   button.disabled = true;
 
   try {
-    await updateDoc(doc(db, "users", currentUser.uid), {
+    await updateUserProfile(currentUser.uid, {
       name,
       businessName,
-      phone,
-      updatedAt: serverTimestamp()
+      phone
     });
 
     currentProfile = { ...currentProfile, name, businessName, phone };
@@ -377,7 +354,7 @@ document.querySelectorAll("[data-coming-soon]").forEach((element) => {
   });
 });
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("../auth/login.html");
     return;
@@ -386,10 +363,10 @@ onAuthStateChanged(auth, async (user) => {
   currentUser = user;
 
   try {
-    const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+    const profileData = await getUserProfile(user.uid);
 
-    if (profileSnapshot.exists()) {
-      currentProfile = profileSnapshot.data();
+    if (profileData) {
+      currentProfile = profileData;
       showSellerProfile(user, currentProfile);
     } else {
       showSellerProfile(user);

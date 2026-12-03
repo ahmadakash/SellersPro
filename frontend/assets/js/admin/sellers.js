@@ -1,19 +1,10 @@
 
-import { auth, db } from "../config/firebase.js";
-
-import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
-
-import { loadEarningsData, money, planLabel } from "./earnings-data.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getVerifiedAdmin } from "../../../backend/admin/admin-auth-service.js";
+import { listAllSellers } from "../../../backend/admin/seller-service.js";
+import { loadEarningsData, planLabel } from "../../../backend/admin/earnings-data.js";
+import { money } from "./admin-format.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -231,12 +222,7 @@ async function loadSellers() {
   mobileList.innerHTML = "";
 
   try {
-    const snapshot = await getDocs(collection(db, "users"));
-
-    allSellers = snapshot.docs.map((item) => ({
-      id: item.id,
-      ...item.data()
-    }));
+    allSellers = await listAllSellers();
 
     allSellers.sort((a, b) => {
       const aDate = a.createdAt?.toMillis?.() || 0;
@@ -285,7 +271,7 @@ tableBody.addEventListener("click", openSellerDetails);
 mobileList.addEventListener("click", openSellerDetails);
 
 $("adminLogoutBtn").addEventListener("click", async () => {
-  await signOut(auth);
+  await logoutUser();
   window.location.replace("login.html");
 });
 
@@ -299,30 +285,17 @@ $("sidebarOverlay").addEventListener("click", () => {
   $("sidebarOverlay").classList.remove("show");
 });
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("login.html");
     return;
   }
 
   try {
-    const adminSnapshot = await getDoc(
-      doc(db, "adminUsers", user.uid)
-    );
+    const adminData = await getVerifiedAdmin(user.uid);
 
-    if (!adminSnapshot.exists()) {
-      await signOut(auth);
-      window.location.replace("login.html");
-      return;
-    }
-
-    const adminData = adminSnapshot.data();
-
-    if (
-      adminData.active !== true ||
-      !["superadmin", "admin"].includes(adminData.role)
-    ) {
-      await signOut(auth);
+    if (!adminData) {
+      await logoutUser();
       window.location.replace("login.html");
       return;
     }

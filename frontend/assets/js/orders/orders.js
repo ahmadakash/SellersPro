@@ -1,23 +1,16 @@
 
-import { auth, db } from "../config/firebase.js";
-
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { syncPublicStore } from "../../../backend/public-store/public-store-service.js";
+import { getUserProfile, updateUserProfile } from "../../../backend/users/profile-service.js";
+import { listCustomers } from "../../../backend/customers/customer-service.js";
+import { listProducts } from "../../../backend/products/product-service.js";
 import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import { syncPublicStore } from "../services/public-store.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  onSnapshot,
-  runTransaction,
-  serverTimestamp,
-  updateDoc
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+  createOrder,
+  subscribeToOrders,
+  updateOrderStatus,
+  cancelOrderAndRestoreStock
+} from "../../../backend/orders/order-service.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -59,14 +52,9 @@ const escapeHTML = (value = "") =>
     "'": "&#39;"
   })[char]);
 
-function userCollection(name) {
+function currentUserId() {
   if (!currentUser) throw new Error("Please sign in again.");
-  return collection(db, "users", currentUser.uid, name);
-}
-
-function userDocument(name, id) {
-  if (!currentUser) throw new Error("Please sign in again.");
-  return doc(db, "users", currentUser.uid, name, id);
+  return currentUser.uid;
 }
 
 function showNotice(message, type = "warning") {
@@ -124,104 +112,6 @@ function orderDate(order) {
 function deliveryDate(order) {
   if (order.status !== "Delivered") return null;
   return order.deliveredAt || order.updatedAt || null;
-}
-
-const FREE_MONTHLY_ORDER_LIMIT = 10;
-
-function getDateValue(value) {
-  if (!value) return null;
-
-  const date = typeof value.toDate === "function"
-    ? value.toDate()
-    : new Date(value);
-
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function getCurrentMonthKey() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function isSameMonth(value, monthKey) {
-  const date = getDateValue(value);
-  if (!date) return false;
-
-  const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-  return key === monthKey;
-}
-
-function getOrderMonthCount(orderList, monthKey) {
-  return orderList.filter((order) =>
-    isSameMonth(order.createdAt, monthKey)
-  ).length;
-}
-
-/*
- * Check Pro expiry immediately before creating an order.
- * If expired, permanently update the seller profile to Free.
- */
-/*
- * Check Pro subscription before creating an order.
- * If Pro is inactive or expired, downgrade the seller to Free.
- */
-async function syncExpiredSubscription() {
-  const profileRef = doc(db, "users", currentUser.uid);
-
-  return runTransaction(db, async (transaction) => {
-    const snapshot = await transaction.get(profileRef);
-
-    if (!snapshot.exists()) {
-      throw new Error("Seller profile not found. Please contact support.");
-    }
-
-    const profile = snapshot.data();
-
-    const plan = String(profile.plan || "free").toLowerCase();
-
-    const subscriptionStatus = String(
-      profile.subscriptionStatus || ""
-    ).toLowerCase();
-
-    const expiryDate = getDateValue(
-      profile.subscriptionEnd ||
-      profile.subscriptionEndDate ||
-      profile.currentPeriodEnd
-    );
-
-    const isActiveAndValidPro =
-      plan === "pro" &&
-      subscriptionStatus === "active" &&
-      expiryDate &&
-      expiryDate.getTime() > Date.now();
-
-    // Keep a valid, active Pro subscription unchanged.
-    if (isActiveAndValidPro) {
-      return profile;
-    }
-
-    // Downgrade invalid, inactive, or expired Pro subscriptions.
-    if (plan === "pro") {
-      const newStatus =
-        subscriptionStatus === "active"
-          ? "expired"
-          : (subscriptionStatus || "inactive");
-
-      transaction.update(profileRef, {
-        plan: "free",
-        subscriptionStatus: newStatus,
-        updatedAt: serverTimestamp()
-      });
-
-      return {
-        ...profile,
-        plan: "free",
-        subscriptionStatus: newStatus
-      };
-    }
-
-    return profile;
-  });
 }
 
 function getOrderNumber(order) {
@@ -368,7 +258,7 @@ document.querySelectorAll("[data-coming-soon]").forEach((link) => {
 });
 
 /* Authentication and initialization */
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     if (stopOrdersListener) stopOrdersListener();
     window.location.replace("../auth/login.html");
@@ -391,7 +281,7 @@ onAuthStateChanged(auth, async (user) => {
 $("logoutBtn").addEventListener("click", async () => {
   try {
     if (stopOrdersListener) stopOrdersListener();
-    await signOut(auth);
+    await logoutUser();
     window.location.replace("../auth/login.html");
   } catch (error) {
     console.error(error);
@@ -401,9 +291,7 @@ $("logoutBtn").addEventListener("click", async () => {
 
 /* Seller profile: same users/{uid} document as the other pages */
 async function loadProfile() {
-  const sellerRef = doc(db, "users", currentUser.uid);
-  const snapshot = await getDoc(sellerRef);
-  const profile = snapshot.exists() ? snapshot.data() : {};
+  const profile = (await getUserProfile(currentUser.uid)) || {};
 
   const name = profile.name || profile.fullName || currentUser.displayName || "Seller";
   const businessName = profile.businessName || "Your business";
@@ -450,11 +338,10 @@ $("profileForm").addEventListener("submit", async (event) => {
   button.disabled = true;
 
   try {
-    await updateDoc(doc(db, "users", currentUser.uid), {
+    await updateUserProfile(currentUser.uid, {
       name,
       businessName,
-      phone,
-      updatedAt: serverTimestamp()
+      phone
     });
 
     $("userName").textContent = name;
@@ -472,12 +359,7 @@ $("profileForm").addEventListener("submit", async (event) => {
 
 /* Load customers */
 async function loadCustomers() {
-  const snapshot = await getDocs(userCollection("customers"));
-
-  customers = snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  })).sort((a, b) =>
+  customers = (await listCustomers(currentUserId())).sort((a, b) =>
     String(a.name || "").localeCompare(String(b.name || ""))
   );
 
@@ -486,12 +368,7 @@ async function loadCustomers() {
 
 /* Load products */
 async function loadProducts() {
-  const snapshot = await getDocs(userCollection("products"));
-
-  products = snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data()
-  }));
+  products = await listProducts(currentUserId());
 
   renderProductOptions();
 
@@ -784,278 +661,16 @@ $("orderForm").addEventListener("submit", async (event) => {
     return;
   }
 
-  // Prevent duplicate product lines from bypassing stock validation.
-  const quantityByProduct = new Map();
-
-  for (const item of submittedItems) {
-    quantityByProduct.set(
-      item.productId,
-      (quantityByProduct.get(item.productId) || 0) + item.quantity
-    );
-  }
-
   const button = $("saveOrderBtn");
   button.disabled = true;
 
   try {
-    /*
-     * Step 1: Check subscription expiry and automatically
-     * downgrade an expired active Pro subscription to Free.
-     */
-    const profile = await syncExpiredSubscription();
-
-    const profileRef = doc(db, "users", currentUser.uid);
-    const monthKey = getCurrentMonthKey();
-
-    /*
-     * Step 2: Count existing orders for this month.
-     * This also includes orders created before the new counter
-     * was introduced.
-     */
-    const existingOrdersSnapshot = await getDocs(userCollection("orders"));
-
-    const existingMonthlyOrderCount = getOrderMonthCount(
-      existingOrdersSnapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data()
-      })),
-      monthKey
-    );
-
-    const orderRef = doc(userCollection("orders"));
-
-    const itemRefs = submittedItems.map(() =>
-      doc(collection(orderRef, "items"))
-    );
-
-    const orderNotificationRef = doc(
-      db,
-      "users",
-      currentUser.uid,
-      "notifications",
-      `new_order_${orderRef.id}`
-    );
-
-    await runTransaction(db, async (transaction) => {
-      const profileSnapshot = await transaction.get(profileRef);
-
-      if (!profileSnapshot.exists()) {
-        throw new Error("Seller profile not found.");
-      }
-
-      const latestProfile = profileSnapshot.data();
-
-      const currentPlan = String(
-        latestProfile.plan || "free"
-      ).toLowerCase();
-
-      const subscriptionStatus = String(
-        latestProfile.subscriptionStatus || ""
-      ).toLowerCase();
-
-      const expiryDate = getDateValue(
-        latestProfile.subscriptionEnd ||
-        latestProfile.subscriptionEndDate ||
-        latestProfile.currentPeriodEnd
-      );
-
-      /*
-       * Recheck expiry inside the order transaction too.
-       * This prevents an expired Pro subscription from
-       * being used if its status changed after the first check.
-       */
-      const proIsActive =
-        currentPlan === "pro" &&
-        subscriptionStatus === "active" &&
-        expiryDate !== null &&
-        expiryDate.getTime() > Date.now();
-
-      if (currentPlan === "pro" && !proIsActive) {
-        throw new Error(
-          "Your Pro subscription has expired or is inactive. Please try creating the order again. Your account is now being switched to Free."
-        );
-      }
-
-      const storedMonthCount =
-        latestProfile.orderUsageMonth === monthKey
-          ? Number(latestProfile.monthlyOrderCount) || 0
-          : 0;
-
-      /*
-       * Use whichever count is higher:
-       * - count from existing Firestore orders
-       * - count stored on the seller profile
-       *
-       * This supports older accounts and transaction retries.
-       */
-      const currentMonthOrderCount = Math.max(
-        existingMonthlyOrderCount,
-        storedMonthCount
-      );
-
-      if (
-        !proIsActive &&
-        currentMonthOrderCount >= FREE_MONTHLY_ORDER_LIMIT
-      ) {
-        throw new Error(
-          `Free plan limit reached. You have already created ${FREE_MONTHLY_ORDER_LIMIT} orders this month. Upgrade to Pro to create unlimited orders.`
-        );
-      }
-
-      const notificationPreferences =
-        latestProfile.notificationPreferences || {};
-
-      const productSnapshots = new Map();
-
-      // All product reads happen before transaction writes.
-      for (const productId of quantityByProduct.keys()) {
-        const productRef = userDocument("products", productId);
-        const snapshot = await transaction.get(productRef);
-
-        if (!snapshot.exists()) {
-          throw new Error(
-            "A selected product no longer exists. Reload products and try again."
-          );
-        }
-
-        const productData = snapshot.data();
-        const availableStock = Number(productData.stock) || 0;
-        const requiredQuantity = quantityByProduct.get(productId);
-
-        if (availableStock < requiredQuantity) {
-          throw new Error(
-            `Insufficient stock for "${productData.name || "a selected product"}". Available: ${availableStock}.`
-          );
-        }
-
-        productSnapshots.set(productId, {
-          ref: productRef,
-          data: productData,
-          availableStock
-        });
-      }
-
-      const savedItems = submittedItems.map((item) => {
-        const product = productSnapshots.get(item.productId).data;
-
-        return {
-          productId: item.productId,
-          productName: product.name || "Product",
-          sku: product.sku || "",
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          lineTotal: item.quantity * item.unitPrice
-        };
-      });
-
-      const subtotal = savedItems.reduce(
-        (sum, item) => sum + item.lineTotal,
-        0
-      );
-
-      const total = subtotal + deliveryCharge;
-      const now = serverTimestamp();
-
-      const orderNumber =
-        `ORD-${Date.now().toString(36).toUpperCase()}-${orderRef.id.slice(0, 5).toUpperCase()}`;
-
-      // Create the order.
-      transaction.set(orderRef, {
-        orderNumber,
-        customerId: customer.id,
-        customerName: customer.name || "",
-        customerPhone: customer.phone || "",
-        customerEmail: customer.email || "",
-        customerAddress: customer.address || "",
-        deliveryArea,
-        deliveryCharge,
-        items: savedItems,
-        itemCount: savedItems.reduce(
-          (sum, item) => sum + item.quantity,
-          0
-        ),
-        subtotal,
-        total,
-        status: "Pending",
-        notes,
-        stockRestored: false,
-        createdAt: now,
-        updatedAt: now
-      });
-
-      // Save order item subcollection documents.
-      savedItems.forEach((item, index) => {
-        transaction.set(itemRefs[index], {
-          ...item,
-          createdAt: now
-        });
-      });
-
-      // Decrement product stock.
-      for (const [productId, requiredQuantity] of quantityByProduct.entries()) {
-        const product = productSnapshots.get(productId);
-
-        transaction.update(product.ref, {
-          stock: product.availableStock - requiredQuantity,
-          updatedAt: now
-        });
-      }
-
-      /*
-       * Update monthly usage on the seller profile.
-       * This is done for both Free and Pro plans so that
-       * orders created during Pro are counted if the plan expires.
-       */
-      transaction.update(profileRef, {
-        orderUsageMonth: monthKey,
-        monthlyOrderCount: currentMonthOrderCount + 1,
-        updatedAt: now
-      });
-
-      // New order notification.
-      if (notificationPreferences.orderAlerts !== false) {
-        transaction.set(orderNotificationRef, {
-          type: "new_order",
-          title: "New order received",
-          message: `Order ${orderNumber} from ${customer.name || "Customer"} has been created.`,
-          relatedId: orderRef.id,
-          read: false,
-          createdAt: now
-        });
-      }
-
-      // Low stock notifications.
-      if (notificationPreferences.lowStockAlerts !== false) {
-        for (const [productId, requiredQuantity] of quantityByProduct.entries()) {
-          const product = productSnapshots.get(productId);
-          const newStock = product.availableStock - requiredQuantity;
-          const threshold = Number(
-            product.data.lowStockThreshold ?? 5
-          );
-
-          if (
-            product.availableStock > threshold &&
-            newStock <= threshold
-          ) {
-            const lowStockNotificationRef = doc(
-              db,
-              "users",
-              currentUser.uid,
-              "notifications",
-              `low_stock_${productId}`
-            );
-
-            transaction.set(lowStockNotificationRef, {
-              type: "low_stock",
-              title: "Low stock alert",
-              message: `${product.data.name || "A product"} has only ${newStock} item(s) left.`,
-              relatedId: productId,
-              read: false,
-              createdAt: now
-            });
-          }
-        }
-      }
+    await createOrder(currentUserId(), {
+      customer,
+      deliveryArea,
+      notes,
+      submittedItems,
+      deliveryCharge
     });
 
     closeOrderModal();
@@ -1079,13 +694,10 @@ $("orderForm").addEventListener("submit", async (event) => {
 function startOrdersListener() {
   if (stopOrdersListener) stopOrdersListener();
 
-  stopOrdersListener = onSnapshot(
-    userCollection("orders"),
-    (snapshot) => {
-      orders = snapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data()
-      }));
+  stopOrdersListener = subscribeToOrders(
+    currentUserId(),
+    (orderList) => {
+      orders = orderList;
 
       orders.sort((a, b) => {
         const dateA = orderDate(a);
@@ -1420,57 +1032,7 @@ document.addEventListener("click", async (event) => {
   button.disabled = true;
 
   try {
-    await runTransaction(db, async (transaction) => {
-      const orderRef = userDocument("orders", orderId);
-      const snapshot = await transaction.get(orderRef);
-
-      if (!snapshot.exists()) throw new Error("Order no longer exists.");
-
-      const order = snapshot.data();
-
-      const profileRef = doc(db, "users", currentUser.uid);
-      const profileSnapshot = await transaction.get(profileRef);
-
-      const notificationPreferences = profileSnapshot.exists()
-        ? profileSnapshot.data().notificationPreferences || {}
-        : {};
-
-      const statusNotificationRef = doc(
-        db,
-        "users",
-        currentUser.uid,
-        "notifications",
-        `order_status_${orderId}_${nextStatus.toLowerCase()}`
-      );
-
-      if (!["Pending", "Processing"].includes(order.status)) {
-        throw new Error("This order can no longer be updated.");
-      }
-
-      if (!["Pending", "Processing", "Delivered"].includes(nextStatus)) {
-        throw new Error("Invalid order status.");
-      }
-
-      const now = serverTimestamp();
-
-      transaction.update(orderRef, {
-        status: nextStatus,
-        // Revenue and analytics are counted on the day the order is delivered.
-        ...(nextStatus === "Delivered" ? { deliveredAt: now } : {}),
-        updatedAt: now
-      });
-
-      if (notificationPreferences.orderAlerts !== false) {
-        transaction.set(statusNotificationRef, {
-          type: "order_status",
-          title: "Order status updated",
-          message: `Order ${order.orderNumber || orderId} is now ${nextStatus}.`,
-          relatedId: orderId,
-          read: false,
-          createdAt: now
-        });
-}
-    });
+    await updateOrderStatus(currentUserId(), orderId, nextStatus);
 
     closeDetailsModal();
     showNotice("Order status updated.", "success");
@@ -1499,82 +1061,7 @@ const confirmed = window.confirm(
   if (!confirmed) return;
 
   try {
-    await runTransaction(db, async (transaction) => {
-      const orderRef = userDocument("orders", orderId);
-      const orderSnapshot = await transaction.get(orderRef);
-
-      if (!orderSnapshot.exists()) {
-        throw new Error("Order no longer exists.");
-      }
-
-      const order = orderSnapshot.data();
-
-      if (!["Pending", "Processing","Delivered"].includes(order.status)) {
-        throw new Error("This order can no longer be cancelled.");
-      }
-
-      if (order.stockRestored === true) {
-        throw new Error("Stock has already been restored for this order.");
-      }
-
-      const items = Array.isArray(order.items) ? order.items : [];
-
-      if (!items.length) {
-        throw new Error("This order has no saved items. Stock was not changed.");
-      }
-
-      const restoreByProduct = new Map();
-
-      for (const item of items) {
-        const productId = item.productId;
-        const quantity = Number(item.quantity);
-
-        if (!productId || !Number.isInteger(quantity) || quantity < 1) {
-          throw new Error("Order item data is invalid. Stock was not changed.");
-        }
-
-        restoreByProduct.set(
-          productId,
-          (restoreByProduct.get(productId) || 0) + quantity
-        );
-      }
-
-      const productSnapshots = new Map();
-
-      // Complete all reads before writing.
-      for (const productId of restoreByProduct.keys()) {
-        const productRef = userDocument("products", productId);
-        const productSnapshot = await transaction.get(productRef);
-
-        if (!productSnapshot.exists()) {
-          throw new Error(
-            "A product in this order no longer exists. Cancellation stopped to avoid an incomplete stock restoration."
-          );
-        }
-
-        productSnapshots.set(productId, {
-          ref: productRef,
-          data: productSnapshot.data()
-        });
-      }
-
-      const now = serverTimestamp();
-
-      for (const [productId, quantity] of restoreByProduct.entries()) {
-        const product = productSnapshots.get(productId);
-
-        transaction.update(product.ref, {
-          stock: (Number(product.data.stock) || 0) + quantity,
-          updatedAt: now
-        });
-      }
-
-      transaction.update(orderRef, {
-        status: "Cancelled",
-        stockRestored: true,
-        updatedAt: now
-      });
-    });
+    await cancelOrderAndRestoreStock(currentUserId(), orderId);
 
     showNotice("Order cancelled and stock restored.", "success");
     await loadProducts();

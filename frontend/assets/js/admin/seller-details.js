@@ -1,16 +1,7 @@
-import { auth, db } from "../config/firebase.js";
-
-import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getVerifiedAdmin } from "../../../backend/admin/admin-auth-service.js";
+import { getSellerProfile, loadSellerCollection } from "../../../backend/admin/seller-service.js";
 
 import {
   EXPORT_SECTIONS,
@@ -99,7 +90,7 @@ $("adminLogoutBtn").addEventListener("click", async () => {
   button.disabled = true;
 
   try {
-    await signOut(auth);
+    await logoutUser();
     window.location.replace("login.html");
   } catch (error) {
     console.error("Admin logout error:", error);
@@ -113,19 +104,11 @@ $("adminLogoutBtn").addEventListener("click", async () => {
 --------------------------------------------- */
 
 async function verifyAdmin(user) {
-  const snapshot = await getDoc(doc(db, "adminUsers", user.uid));
-  if (!snapshot.exists()) return null;
-
-  const admin = snapshot.data();
-
-  return admin.active === true && ["admin", "superadmin"].includes(admin.role)
-    ? admin
-    : null;
+  return getVerifiedAdmin(user.uid);
 }
 
 async function loadCollection(name) {
-  const snapshot = await getDocs(collection(db, "users", sellerUid, name));
-  return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+  return loadSellerCollection(sellerUid, name);
 }
 
 async function loadSeller() {
@@ -141,15 +124,15 @@ async function loadSeller() {
   $("sellerContent").hidden = true;
   $("exportSellerBtn").disabled = true;
 
-  const profileSnap = await getDoc(doc(db, "users", sellerUid));
+  const profileData = await getSellerProfile(sellerUid);
 
-  if (!profileSnap.exists()) {
+  if (!profileData) {
     $("sellerLoading").hidden = true;
     showNotice("This seller profile could not be found.");
     return;
   }
 
-  sellerProfile = profileSnap.data();
+  sellerProfile = profileData;
 
   // One failing collection must not hide the others
   const results = await Promise.allSettled(COLLECTIONS.map(loadCollection));
@@ -668,7 +651,7 @@ $("exportDownloadBtn").addEventListener("click", async () => {
    Auth
 --------------------------------------------- */
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("login.html");
     return;
@@ -678,7 +661,7 @@ onAuthStateChanged(auth, async (user) => {
     const admin = await verifyAdmin(user);
 
     if (!admin) {
-      await signOut(auth);
+      await logoutUser();
       window.location.replace("login.html");
       return;
     }

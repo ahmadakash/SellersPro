@@ -1,6 +1,6 @@
 import {
     registerWithEmail
-} from "../services/auth-service.js";
+} from "../../../backend/auth/auth-service.js";
 
 import {
     $,

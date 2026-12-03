@@ -44,13 +44,6 @@ export const monthLabel = (key) => {
   });
 };
 
-export const money = (value) =>
-  new Intl.NumberFormat("en-BD", {
-    style: "currency",
-    currency: "BDT",
-    maximumFractionDigits: 0
-  }).format(Number(value) || 0);
-
 const num = (value) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;

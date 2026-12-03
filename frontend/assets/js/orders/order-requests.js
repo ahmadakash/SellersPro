@@ -9,28 +9,21 @@
  * Reject   = delete the request.
  */
 
-import { auth, db } from "../config/firebase.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
 
 import {
-  onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+  MAX_LINE_QTY,
+  approveOrderRequest,
+  cleanRequestItems,
+  findExistingCustomer,
+  loadSellerCollections,
+  rejectOrderRequest
+} from "../../../backend/orders/order-request-service.js";
 
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  runTransaction,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
-
-import { syncPublicStore } from "../services/public-store.js";
+import { customerExists } from "../../../backend/customers/customer-service.js";
+import { syncPublicStore } from "../../../backend/public-store/public-store-service.js";
 
 const $ = (id) => document.getElementById(id);
-
-const FREE_MONTHLY_ORDER_LIMIT = 10;
-const MAX_LINE_QTY = 100;
 
 let currentUser = null;
 let requests = [];
@@ -78,44 +71,6 @@ function formatDate(value) {
   });
 }
 
-function monthKeyOf(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-}
-
-const normalizePhone = (value) => {
-  const digits = String(value || "").replace(/\D/g, "");
-  return digits.length > 10 ? digits.slice(-10) : digits;
-};
-
-const normalizeEmail = (value) => String(value || "").trim().toLowerCase();
-
-/**
- * Same person = same phone number OR same email.
- * Phone is compared by its last 10 digits (so 01712..., +88 01712... and 880 1712... match).
- * Phone match wins over email match. Empty values never match.
- */
-function findExistingCustomer(list, { phone, email }) {
-  const phoneKey = normalizePhone(phone);
-  const emailKey = normalizeEmail(email);
-
-  if (phoneKey.length >= 7) {
-    const byPhone = list.find((customer) => normalizePhone(customer.phone) === phoneKey);
-    if (byPhone) return { customer: byPhone, by: "phone number" };
-  }
-
-  if (emailKey) {
-    const byEmail = list.find((customer) => normalizeEmail(customer.email) === emailKey);
-    if (byEmail) return { customer: byEmail, by: "email" };
-  }
-
-  return null;
-}
-
-const userCollection = (name) => collection(db, "users", currentUser.uid, name);
-const userDocument = (name, id) => doc(db, "users", currentUser.uid, name, id);
-const requestDocument = (id) =>
-  doc(db, "publicStores", currentUser.uid, "orderRequests", id);
-
 function showNotice(message, type = "warning") {
   const element = $("ordersNotice");
   if (!element) return;
@@ -145,75 +100,16 @@ function showFeedback(message, { upgrade = false } = {}) {
   }
 }
 
-/* ---------- plan check (same rule as the manual order form) ---------- */
-
-async function syncExpiredSubscription() {
-  const profileRef = doc(db, "users", currentUser.uid);
-
-  return runTransaction(db, async (transaction) => {
-    const snapshot = await transaction.get(profileRef);
-    if (!snapshot.exists()) throw new Error("Seller profile not found.");
-
-    const profile = snapshot.data();
-    const plan = String(profile.plan || "free").toLowerCase();
-    const status = String(profile.subscriptionStatus || "").toLowerCase();
-    const expiry = getDateValue(
-      profile.subscriptionEnd || profile.subscriptionEndDate || profile.currentPeriodEnd
-    );
-
-    const validPro =
-      plan === "pro" && status === "active" && expiry && expiry.getTime() > Date.now();
-
-    if (plan === "pro" && !validPro) {
-      const newStatus = status === "active" ? "expired" : (status || "inactive");
-
-      transaction.update(profileRef, {
-        plan: "free",
-        subscriptionStatus: newStatus,
-        updatedAt: serverTimestamp()
-      });
-    }
-
-    return profile;
-  });
-}
-
 /* ---------- data ---------- */
 
 async function loadSellerData() {
-  const [productSnap, customerSnap] = await Promise.all([
-    getDocs(userCollection("products")),
-    getDocs(userCollection("customers"))
-  ]);
+  const loaded = await loadSellerCollections(currentUser.uid);
 
-  products = productSnap.docs.map((item) => ({ id: item.id, ...item.data() }));
-  customers = customerSnap.docs.map((item) => ({ id: item.id, ...item.data() }));
+  products = loaded.products;
+  customers = loaded.customers;
 }
 
 const findProduct = (id) => products.find((product) => product.id === id);
-
-/** Never trust request data: keep only well-formed lines, merge duplicates. */
-function cleanRequestItems(request) {
-  const merged = new Map();
-
-  (Array.isArray(request.items) ? request.items : []).forEach((item) => {
-    const productId = typeof item?.productId === "string" ? item.productId : "";
-    const quantity = Number(item?.quantity);
-
-    if (!productId || !Number.isInteger(quantity) || quantity < 1) return;
-
-    const entry = merged.get(productId) || {
-      productId,
-      quantity: 0,
-      fallbackName: String(item.productName || "").slice(0, 120)
-    };
-
-    entry.quantity = Math.min(MAX_LINE_QTY, entry.quantity + quantity);
-    merged.set(productId, entry);
-  });
-
-  return [...merged.values()];
-}
 
 /* ---------- tabs ---------- */
 
@@ -519,7 +415,7 @@ async function rejectRequest(requestId) {
   busy = true;
 
   try {
-    await deleteDoc(requestDocument(requestId));
+    await rejectOrderRequest(currentUser.uid, requestId);
     if (activeRequestId === requestId) closeReview();
     showNotice("Request removed.", "success");
   } catch (error) {
@@ -582,252 +478,17 @@ async function approveRequest() {
   try {
     // Fresh data so stock / customers are never stale.
     await loadSellerData();
-    await syncExpiredSubscription();
 
-    const profileRef = doc(db, "users", currentUser.uid);
-    const monthKey = monthKeyOf(new Date());
-
-    const ordersSnapshot = await getDocs(userCollection("orders"));
-    const existingMonthlyCount = ordersSnapshot.docs.filter((item) => {
-      const created = getDateValue(item.data().createdAt);
-      return created && monthKeyOf(created) === monthKey;
-    }).length;
-
-    const requestRef = requestDocument(requestId);
-    const orderRef = doc(userCollection("orders"));
-    const itemRefs = rows.map(() => doc(collection(orderRef, "items")));
-
-    const quantityByProduct = new Map();
-    rows.forEach((row) => {
-      quantityByProduct.set(
-        row.productId,
-        (quantityByProduct.get(row.productId) || 0) + row.quantity
-      );
-    });
-
-    let createdOrderNumber = "";
-    let customerResult = null;
-
-    await runTransaction(db, async (transaction) => {
-      /* ---- all reads first ---- */
-      const requestSnap = await transaction.get(requestRef);
-
-      if (!requestSnap.exists()) {
-        throw new Error("This request was already approved or removed.");
-      }
-
-      const request = requestSnap.data();
-      const allowedIds = new Set(cleanRequestItems(request).map((item) => item.productId));
-
-      if (rows.some((row) => !allowedIds.has(row.productId))) {
-        throw new Error("Items do not match the customer's request. Reopen the request.");
-      }
-
-      const profileSnap = await transaction.get(profileRef);
-      if (!profileSnap.exists()) throw new Error("Seller profile not found.");
-
-      const profile = profileSnap.data();
-      const plan = String(profile.plan || "free").toLowerCase();
-      const status = String(profile.subscriptionStatus || "").toLowerCase();
-      const expiry = getDateValue(
-        profile.subscriptionEnd || profile.subscriptionEndDate || profile.currentPeriodEnd
-      );
-
-      const proActive =
-        plan === "pro" && status === "active" && expiry !== null && expiry.getTime() > Date.now();
-
-      if (plan === "pro" && !proActive) {
-        throw new Error(
-          "Your Pro subscription has expired. Your account was switched to Free. Please approve again."
-        );
-      }
-
-      const storedCount =
-        profile.orderUsageMonth === monthKey ? Number(profile.monthlyOrderCount) || 0 : 0;
-      const monthCount = Math.max(existingMonthlyCount, storedCount);
-
-      if (!proActive && monthCount >= FREE_MONTHLY_ORDER_LIMIT) {
-        const error = new Error(
-          `Free plan limit reached (${FREE_MONTHLY_ORDER_LIMIT} orders this month). The request stays in your inbox.`
-        );
-        error.upgrade = true;
-        throw error;
-      }
-
-      const prefs = profile.notificationPreferences || {};
-      const productSnaps = new Map();
-
-      for (const [productId, needed] of quantityByProduct.entries()) {
-        const productRef = userDocument("products", productId);
-        const snap = await transaction.get(productRef);
-
-        if (!snap.exists()) {
-          throw new Error("A product in this request no longer exists. Remove that line.");
-        }
-
-        const data = snap.data();
-        const available = Number(data.stock) || 0;
-
-        if (available < needed) {
-          throw new Error(
-            `Insufficient stock for "${data.name || "a product"}". Available: ${available}.`
-          );
-        }
-
-        productSnaps.set(productId, { ref: productRef, data, available });
-      }
-
-      const found = findExistingCustomer(customers, {
-        phone: request.customerPhone,
-        email: request.customerEmail
-      });
-
-      const customerRef = found
-        ? userDocument("customers", found.customer.id)
-        : doc(userCollection("customers"));
-
-      const customerSnap = found ? await transaction.get(customerRef) : null;
-      const customerExists = Boolean(customerSnap && customerSnap.exists());
-
-      customerResult = {
-        id: customerRef.id,
-        created: !customerExists,
-        name: String(request.customerName || "").trim(),
-        existingName: found ? (found.customer.name || "Unnamed") : "",
-        by: found ? found.by : ""
-      };
-
-      /* ---- writes ---- */
-      const now = serverTimestamp();
-
-      const savedItems = rows.map((row) => {
-        const product = productSnaps.get(row.productId).data;
-        return {
-          productId: row.productId,
-          productName: product.name || "Product",
-          sku: product.sku || "",
-          quantity: row.quantity,
-          unitPrice: row.unitPrice,
-          lineTotal: row.quantity * row.unitPrice
-        };
-      });
-
-      const subtotal = savedItems.reduce((sum, item) => sum + item.lineTotal, 0);
-      const total = subtotal + deliveryCharge;
-
-      const orderNumber =
-        `ORD-${Date.now().toString(36).toUpperCase()}-${orderRef.id.slice(0, 5).toUpperCase()}`;
-      createdOrderNumber = orderNumber;
-
-      // Customer: create new, or only fill blanks on an existing one.
-      if (!customerExists) {
-        transaction.set(customerRef, {
-          name: String(request.customerName || "").trim(),
-          phone: String(request.customerPhone || "").trim(),
-          email: String(request.customerEmail || "").trim(),
-          address: String(request.customerAddress || "").trim(),
-          notes: "",
-          source: "smart_link",
-          createdAt: now,
-          updatedAt: now
-        });
-      } else {
-        const existing = customerSnap.data();
-        const patch = {};
-        if (!existing.phone && request.customerPhone) patch.phone = request.customerPhone;
-        if (!existing.email && request.customerEmail) patch.email = request.customerEmail;
-        if (!existing.address && request.customerAddress) patch.address = request.customerAddress;
-
-        if (Object.keys(patch).length) {
-          transaction.update(customerRef, { ...patch, updatedAt: now });
-        }
-      }
-
-      transaction.set(orderRef, {
-        orderNumber,
-        customerId: customerRef.id,
-        customerName: String(request.customerName || ""),
-        customerPhone: String(request.customerPhone || ""),
-        customerEmail: String(request.customerEmail || ""),
-        customerAddress: String(request.customerAddress || ""),
-        deliveryArea: request.deliveryArea === "outside" ? "outside" : "inside",
-        deliveryCharge,
-        items: savedItems,
-        itemCount: savedItems.reduce((sum, item) => sum + item.quantity, 0),
-        subtotal,
-        total,
-        status: "Pending",
-        notes: String(request.notes || ""),
-        stockRestored: false,
-        source: "smart_link",
-        requestId,
-        createdAt: now,
-        updatedAt: now
-      });
-
-      savedItems.forEach((item, index) => {
-        transaction.set(itemRefs[index], { ...item, createdAt: now });
-      });
-
-      for (const [productId, needed] of quantityByProduct.entries()) {
-        const product = productSnaps.get(productId);
-        transaction.update(product.ref, {
-          stock: product.available - needed,
-          updatedAt: now
-        });
-      }
-
-      transaction.update(profileRef, {
-        orderUsageMonth: monthKey,
-        monthlyOrderCount: monthCount + 1,
-        updatedAt: now
-      });
-
-      if (prefs.orderAlerts !== false) {
-        transaction.set(
-          doc(db, "users", currentUser.uid, "notifications", `new_order_${orderRef.id}`),
-          {
-            type: "new_order",
-            title: "Order request approved",
-            message: `Order ${orderNumber} from ${request.customerName || "Customer"} has been created.`,
-            relatedId: orderRef.id,
-            read: false,
-            createdAt: now
-          }
-        );
-      }
-
-      if (prefs.lowStockAlerts !== false) {
-        for (const [productId, needed] of quantityByProduct.entries()) {
-          const product = productSnaps.get(productId);
-          const newStock = product.available - needed;
-          const threshold = Number(product.data.lowStockThreshold ?? 5);
-
-          if (product.available > threshold && newStock <= threshold) {
-            transaction.set(
-              doc(db, "users", currentUser.uid, "notifications", `low_stock_${productId}`),
-              {
-                type: "low_stock",
-                title: "Low stock alert",
-                message: `${product.data.name || "A product"} has only ${newStock} item(s) left.`,
-                relatedId: productId,
-                read: false,
-                createdAt: now
-              }
-            );
-          }
-        }
-      }
-
-      // Same transaction: the request can never be approved twice.
-      transaction.delete(requestRef);
-    });
+    const { orderNumber: createdOrderNumber, customerResult } = await approveOrderRequest(
+      currentUser.uid,
+      { requestId, rows, deliveryCharge, customers }
+    );
 
     closeReview();
 
     // Double-check the customer document really exists before telling the seller.
     const customerSaved = customerResult
-      ? (await getDoc(userDocument("customers", customerResult.id))).exists()
+      ? await customerExists(currentUser.uid, customerResult.id)
       : false;
 
     const customerMessage = !customerSaved
@@ -863,7 +524,7 @@ $("approveRequestBtn").addEventListener("click", approveRequest);
 
 /* ---------- init ---------- */
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) return;
 
   currentUser = user;

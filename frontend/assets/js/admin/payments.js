@@ -1,19 +1,8 @@
-import { auth, db } from "../config/firebase.js";
+import { watchAuthState, getCurrentUser } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getAdminRecord, getVerifiedAdmin } from "../../../backend/admin/admin-auth-service.js";
+import { listPaymentsWithSellers, reviewPayment as saveReviewDecision } from "../../../backend/admin/payment-service.js";
 
-import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  updateDoc,
-  serverTimestamp,
-  writeBatch
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 const $ = (id) => document.getElementById(id);
 
 let allPayments = [];
@@ -151,18 +140,7 @@ function hideFeedback() {
 ========================================= */
 
 async function verifyAdmin(user) {
-  const adminSnap = await getDoc(
-    doc(db, "adminUsers", user.uid)
-  );
-
-  if (!adminSnap.exists()) return false;
-
-  const admin = adminSnap.data();
-
-  return (
-    admin.active === true &&
-    ["admin", "superadmin"].includes(admin.role)
-  );
+  return (await getVerifiedAdmin(user.uid)) !== null;
 }
 
 /* =========================================
@@ -183,47 +161,7 @@ async function loadPayments() {
   hideFeedback();
 
   try {
-    // Main payment data source:
-    // Firestore > payments
-    const paymentSnapshot = await getDocs(
-      collection(db, "payments")
-    );
-
-    const paymentDocuments = paymentSnapshot.docs;
-
-    // Attach the relevant seller profile to each payment.
-    const paymentsWithSeller = await Promise.all(
-      paymentDocuments.map(async (paymentDoc) => {
-        const paymentData = paymentDoc.data();
-        const sellerUid = paymentData.sellerUid;
-
-        let sellerProfile = {};
-
-        if (sellerUid) {
-          try {
-            const sellerSnap = await getDoc(
-              doc(db, "users", sellerUid)
-            );
-
-            if (sellerSnap.exists()) {
-              sellerProfile = sellerSnap.data();
-            }
-          } catch (error) {
-            console.warn(
-              `Could not load seller profile: ${sellerUid}`,
-              error
-            );
-          }
-        }
-
-        return {
-          id: paymentDoc.id,
-          ...paymentData,
-          sellerUid,
-          sellerProfile
-        };
-      })
-    );
+    const paymentsWithSeller = await listPaymentsWithSellers();
 
     allPayments = paymentsWithSeller;
 
@@ -532,7 +470,7 @@ async function reviewPayment(paymentId, decision, reason = "") {
   if (rejectBtn) rejectBtn.disabled = true;
 
   try {
-    const user = auth.currentUser;
+    const user = getCurrentUser();
 
     if (!user) {
       throw new Error("Admin session expired. Please log in again.");
@@ -552,84 +490,13 @@ async function reviewPayment(paymentId, decision, reason = "") {
       throw new Error("Please provide a rejection reason.");
     }
 
-    const paymentRef = doc(db, "payments", paymentId);
-
-    const subscriptionRequestRef = doc(
-      db,
-      "users",
-      payment.sellerUid,
-      "subscriptionRequests",
-      paymentId
-    );
-
-    // Confirm the mirrored subscription request exists.
-    const requestSnap = await getDoc(subscriptionRequestRef);
-
-    if (!requestSnap.exists()) {
-      throw new Error(
-        "Subscription request mirror was not found. No changes were made."
-      );
-    }
-
-    const batch = writeBatch(db);
-
-    const reviewData = {
-      status: decision,
-      verifiedAt: serverTimestamp(),
-      verifiedBy: user.uid
-    };
-
-    if (decision === "approved") {
-      const sellerRef = doc(db, "users", payment.sellerUid);
-      const sellerSnap = await getDoc(sellerRef);
-
-      if (!sellerSnap.exists()) {
-        throw new Error("Seller account was not found.");
-      }
-
-      const billingCycle = String(
-        payment.billingCycle || ""
-      ).toLowerCase();
-
-      if (!["monthly", "yearly"].includes(billingCycle)) {
-        throw new Error("Invalid subscription billing cycle.");
-      }
-
-      const startDate = new Date();
-      const endDate = new Date(startDate);
-
-      if (billingCycle === "monthly") {
-        endDate.setMonth(endDate.getMonth() + 1);
-      } else {
-        endDate.setFullYear(endDate.getFullYear() + 1);
-      }
-
-      reviewData.subscriptionStart = serverTimestamp();
-      reviewData.subscriptionEnd = endDate;
-
-      // Activate seller's Pro subscription.
-      batch.update(sellerRef, {
-        plan: "pro",
-        subscriptionStatus: "active",
-        subscriptionStart: serverTimestamp(),
-        subscriptionEnd: endDate,
-        billingCycle,
-        updatedAt: serverTimestamp()
-      });
-    }
-
-    if (decision === "rejected") {
-      reviewData.rejectionReason = reason.trim();
-    }
-
-    // Update the main payment document.
-    batch.update(paymentRef, reviewData);
-
-    // Update the mirrored subscription request.
-    batch.update(subscriptionRequestRef, reviewData);
-
-    // All updates succeed together or fail together.
-    await batch.commit();
+    await saveReviewDecision({
+      paymentId,
+      payment,
+      decision,
+      reason,
+      adminUid: user.uid
+    });
 
     if (paymentModal) {
       paymentModal.hide();
@@ -739,7 +606,7 @@ $("refreshPaymentsBtn")?.addEventListener("click", loadPayments);
 
 $("adminLogoutBtn")?.addEventListener("click", async () => {
   try {
-    await signOut(auth);
+    await logoutUser();
     window.location.href = "login.html";
   } catch (error) {
     console.error("Logout error:", error);
@@ -768,7 +635,7 @@ overlay?.addEventListener("click", () => {
    AUTH INITIALIZATION
 ========================================= */
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.href = "login.html";
     return;
@@ -778,16 +645,12 @@ onAuthStateChanged(auth, async (user) => {
     const isAdmin = await verifyAdmin(user);
 
     if (!isAdmin) {
-      await signOut(auth);
+      await logoutUser();
       window.location.href = "login.html";
       return;
     }
 
-    const adminSnap = await getDoc(
-      doc(db, "adminUsers", user.uid)
-    );
-
-    const adminData = adminSnap.data() || {};
+    const adminData = (await getAdminRecord(user.uid)) || {};
 
     if ($("adminName")) {
       $("adminName").textContent =

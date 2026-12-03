@@ -7,15 +7,8 @@
  * It never reads or writes users/{uid}/..., so customers can't reach any private data.
  */
 
-import { db } from "../config/firebase.js";
-
-import {
-  addDoc,
-  collection,
-  doc,
-  getDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { getPublicStore } from "../../../backend/public-store/public-store-service.js";
+import { submitOrderRequest } from "../../../backend/orders/order-request-service.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -61,15 +54,15 @@ async function init() {
   }
 
   try {
-    const snapshot = await getDoc(doc(db, "publicStores", storeId));
+    const storeData = await getPublicStore(storeId);
 
-    if (!snapshot.exists()) {
+    if (!storeData) {
       $("storeName").textContent = "Order form";
       showState("bi-shop", "Store not found", "This order link is not active. Please contact the seller.");
       return;
     }
 
-    store = snapshot.data();
+    store = storeData;
     $("storeName").textContent = store.businessName || "Online store";
     document.title = `Order from ${store.businessName || "our store"}`;
 
@@ -267,23 +260,18 @@ $("orderForm").addEventListener("submit", async (event) => {
   button.innerHTML = '<i class="bi bi-hourglass-split"></i> Sending...';
 
   try {
-    const reference = await addDoc(
-      collection(db, "publicStores", storeId, "orderRequests"),
-      {
-        customerName,
-        customerPhone,
-        customerEmail,
-        customerAddress,
-        deliveryArea,
-        notes,
-        items,
-        status: "new",
-        createdAt: serverTimestamp()
-      }
-    );
+    const requestId = await submitOrderRequest(storeId, {
+      customerName,
+      customerPhone,
+      customerEmail,
+      customerAddress,
+      deliveryArea,
+      notes,
+      items
+    });
 
     try { localStorage.setItem(COOLDOWN_KEY, String(Date.now())); } catch { /* storage blocked */ }
-    showSuccess(reference.id.slice(0, 8).toUpperCase());
+    showSuccess(requestId.slice(0, 8).toUpperCase());
   } catch (error) {
     console.error("Sending request failed:", error);
 

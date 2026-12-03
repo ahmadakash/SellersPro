@@ -3,14 +3,14 @@ import {
     loginWithGoogle,
     resolveLoginEmail,
     resetPassword,
-    sendVerificationLink
-} from "../services/auth-service.js";
-
-import { auth } from "../config/firebase.js";
+    sendVerificationLink,
+    logoutUser
+} from "../../../backend/auth/auth-service.js";
 
 import {
-    signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+    getCurrentUser,
+    whenAuthReady
+} from "../../../backend/auth/session-service.js";
 
 import {
     $,
@@ -75,8 +75,8 @@ async function dropUnverifiedSession() {
     unverifiedUser = null;
     $("verifyBox").hidden = true;
 
-    if (auth.currentUser && !auth.currentUser.emailVerified) {
-        await signOut(auth).catch(() => {});
+    if (getCurrentUser() && !getCurrentUser().emailVerified) {
+        await logoutUser().catch(() => {});
     }
 }
 
@@ -123,9 +123,9 @@ if (params.get("verified") === "1") {
 }
 
 // A leftover unverified session (closed tab etc.) must not stay signed in here.
-auth.authStateReady?.().then(() => {
-    if (auth.currentUser && !auth.currentUser.emailVerified) {
-        signOut(auth).catch(() => {});
+whenAuthReady()?.then(() => {
+    if (getCurrentUser() && !getCurrentUser().emailVerified) {
+        logoutUser().catch(() => {});
     }
 });
 

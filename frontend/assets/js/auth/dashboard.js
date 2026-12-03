@@ -1,21 +1,12 @@
-import { onAuthStateChanged } from
-  "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getUserProfile, updateUserProfile } from "../../../backend/users/profile-service.js";
 import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  onSnapshot,
-  query,
-  orderBy,
-  limit,
-  serverTimestamp,
-  updateDoc
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
-
-import { auth, db } from "../config/firebase.js";
-import { logoutUser } from "../services/auth-service.js";
+  subscribeToNotifications,
+  markNotificationRead,
+  markNotificationsRead
+} from "../../../backend/notifications/notification-service.js";
+import { loadDashboardCollections } from "../../../backend/dashboard/dashboard-service.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -128,27 +119,9 @@ function startNotificationsListener(uid) {
     stopNotificationsListener = null;
   }
 
-  const notificationsRef = collection(
-    db,
-    "users",
+  stopNotificationsListener = subscribeToNotifications(
     uid,
-    "notifications"
-  );
-
-  const notificationsQuery = query(
-    notificationsRef,
-    orderBy("createdAt", "desc"),
-    limit(30)
-  );
-
-  stopNotificationsListener = onSnapshot(
-    notificationsQuery,
-    (snapshot) => {
-      const notifications = snapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data()
-      }));
-
+    (notifications) => {
       renderNotifications(notifications);
     },
     (error) => {
@@ -194,19 +167,7 @@ notificationList.addEventListener("click", async (event) => {
   if (!notification || notification.read === true) return;
 
   try {
-    await updateDoc(
-      doc(
-        db,
-        "users",
-        currentUser.uid,
-        "notifications",
-        notificationId
-      ),
-      {
-        read: true,
-        readAt: serverTimestamp()
-      }
-    );
+    await markNotificationRead(currentUser.uid, notificationId);
   } catch (error) {
     console.error("Mark notification as read failed:", error);
     showNotice("Could not mark notification as read.");
@@ -225,22 +186,9 @@ markAllReadBtn.addEventListener("click", async () => {
   markAllReadBtn.disabled = true;
 
   try {
-    await Promise.all(
-      unreadNotifications.map((item) =>
-        updateDoc(
-          doc(
-            db,
-            "users",
-            currentUser.uid,
-            "notifications",
-            item.id
-          ),
-          {
-            read: true,
-            readAt: serverTimestamp()
-          }
-        )
-      )
+    await markNotificationsRead(
+      currentUser.uid,
+      unreadNotifications.map((item) => item.id)
     );
   } catch (error) {
     console.error("Mark all notifications read failed:", error);
@@ -410,15 +358,6 @@ function renderRecentOrders(orders) {
 
 /* ---------------- Dashboard numbers ---------------- */
 
-async function safeGetDocs(ref, label) {
-  try {
-    return await getDocs(ref);
-  } catch (error) {
-    console.error(`Failed to load ${label}:`, error);
-    return null;
-  }
-}
-
 /* Load dashboard numbers from the signed-in seller's own collections. */
 async function loadDashboardStats(uid) {
   const requiredIds = [
@@ -437,15 +376,14 @@ async function loadDashboardStats(uid) {
   }
 
   // Each collection loads on its own, so one failure doesn't block the rest
-  const [productsSnapshot, customersSnapshot, ordersSnapshot] =
-    await Promise.all([
-      safeGetDocs(collection(db, "users", uid, "products"), "products"),
-      safeGetDocs(collection(db, "users", uid, "customers"), "customers"),
-      safeGetDocs(collection(db, "users", uid, "orders"), "orders")
-    ]);
+  const {
+    products: productList,
+    customers: customerList,
+    orders: orderList
+  } = await loadDashboardCollections(uid);
 
-  if (productsSnapshot) {
-    const products = productsSnapshot.docs.map((item) => item.data());
+  if (productList) {
+    const products = productList;
 
     const lowStockCount = products.filter((product) => {
       const stock = Number(product.stock ?? 0);
@@ -455,25 +393,23 @@ async function loadDashboardStats(uid) {
         stock <= threshold;
     }).length;
 
-    $("totalProducts").textContent = productsSnapshot.size;
+    $("totalProducts").textContent = productList.length;
     $("lowStockItems").textContent = lowStockCount;
   }
 
-  if (customersSnapshot) {
-    $("totalCustomers").textContent = customersSnapshot.size;
+  if (customerList) {
+    $("totalCustomers").textContent = customerList.length;
   }
 
-  if (ordersSnapshot) {
-    $("totalOrders").textContent = ordersSnapshot.size;
+  if (orderList) {
+    $("totalOrders").textContent = orderList.length;
 
-    renderRecentOrders(
-      ordersSnapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
-    );
+    renderRecentOrders(orderList);
   } else if (recentOrdersList) {
     recentOrdersList.innerHTML = ERROR_ORDERS_HTML;
   }
 
-  if (!productsSnapshot || !customersSnapshot || !ordersSnapshot) {
+  if (!productList || !customerList || !orderList) {
     showNotice(
       "Some dashboard data could not be loaded. Check Firestore rules."
     );
@@ -545,13 +481,10 @@ profileForm.addEventListener("submit", async (event) => {
   clearProfileFeedback();
 
   try {
-    const profileRef = doc(db, "users", currentUser.uid);
-
-    await updateDoc(profileRef, {
+    await updateUserProfile(currentUser.uid, {
       name,
       businessName,
-      phone,
-      updatedAt: serverTimestamp()
+      phone
     });
 
     currentProfile = {
@@ -581,7 +514,7 @@ profileForm.addEventListener("submit", async (event) => {
 });
 
 /* Authentication and page initialization */
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.replace("../auth/login.html");
     return;
@@ -595,11 +528,10 @@ onAuthStateChanged(auth, async (user) => {
   showUserProfile(user);
 
   try {
-    const profileRef = doc(db, "users", user.uid);
-    const profileSnapshot = await getDoc(profileRef);
+    const profileData = await getUserProfile(user.uid);
 
-    if (profileSnapshot.exists()) {
-      currentProfile = profileSnapshot.data();
+    if (profileData) {
+      currentProfile = profileData;
       showUserProfile(user, currentProfile);
     } else {
       currentProfile = {};

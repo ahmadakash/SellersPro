@@ -1,15 +1,5 @@
-import { auth, db } from "../config/firebase.js";
-
-import {
-  onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  doc,
-  getDoc,
-  updateDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { loadSellerPlanProfile } from "../../../backend/subscription/plan-status-service.js";
 
 /* =========================================
    DATE HELPER
@@ -91,62 +81,18 @@ function updatePlanCard(profile) {
 }
 
 /* =========================================
-   EXPIRE SUBSCRIPTION
-========================================= */
-
-async function expireSubscription(profileRef, profile) {
-  const plan = String(profile.plan || "").toLowerCase();
-
-  const status = String(
-    profile.subscriptionStatus || ""
-  ).toLowerCase();
-
-  const endDate = getDate(
-    profile.subscriptionEnd ||
-    profile.subscriptionEndDate ||
-    profile.currentPeriodEnd
-  );
-
-  const isExpired =
-    plan === "pro" &&
-    status === "active" &&
-    endDate !== null &&
-    endDate.getTime() <= Date.now();
-
-  if (!isExpired) return profile;
-
-  await updateDoc(profileRef, {
-    plan: "free",
-    subscriptionStatus: "expired",
-    updatedAt: serverTimestamp()
-  });
-
-  return {
-    ...profile,
-    plan: "free",
-    subscriptionStatus: "expired"
-  };
-}
-
-/* =========================================
    AUTH INITIALIZATION
 ========================================= */
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) return;
 
   try {
-    const profileRef = doc(db, "users", user.uid);
-
-    const snapshot = await getDoc(profileRef);
-
-    if (!snapshot.exists()) return;
-
-    let profile = snapshot.data();
-
-    // Automatically change expired Pro profile to Free
+    // Expired Pro profiles are automatically changed to Free
     // when the seller loads a page using this service.
-    profile = await expireSubscription(profileRef, profile);
+    const profile = await loadSellerPlanProfile(user.uid);
+
+    if (!profile) return;
 
     updatePlanCard(profile);
 

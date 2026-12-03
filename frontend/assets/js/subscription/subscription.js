@@ -1,21 +1,11 @@
-import { auth, db } from "../config/firebase.js";
-
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getUserProfile, updateUserProfile } from "../../../backend/users/profile-service.js";
 import {
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  where,
-  writeBatch,
-  updateDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+  getBillingSettings,
+  listSellerPayments,
+  createPaymentRequest
+} from "../../../backend/subscription/subscription-service.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -161,11 +151,9 @@ function updateCurrentPlanUI() {
 
 async function loadBillingSettings() {
   try {
-    const settingsRef = doc(db, "platformSettings", "billing");
-    const snapshot = await getDoc(settingsRef);
+    const data = await getBillingSettings();
 
-    if (snapshot.exists()) {
-      const data = snapshot.data();
+    if (data) {
 
       billing = {
         monthlyPrice: Number(data.monthlyPrice ?? DEFAULT_BILLING.monthlyPrice),
@@ -315,17 +303,7 @@ async function loadPaymentHistory() {
   `;
 
   try {
-    const paymentsQuery = query(
-      collection(db, "payments"),
-      where("sellerUid", "==", currentUser.uid)
-    );
-
-    const snapshot = await getDocs(paymentsQuery);
-
-    const payments = snapshot.docs.map((paymentDoc) => ({
-      id: paymentDoc.id,
-      ...paymentDoc.data()
-    }));
+    const payments = await listSellerPayments(currentUser.uid);
 
     payments.sort((a, b) => {
       const dateA = a.submittedAt?.toMillis?.() || 0;
@@ -391,14 +369,13 @@ async function submitPaymentRequest(event) {
     '<span class="spinner-border spinner-border-sm"></span> Submitting...';
 
   try {
-    const profileRef = doc(db, "users", currentUser.uid);
-    const profileSnapshot = await getDoc(profileRef);
+    const profileData = await getUserProfile(currentUser.uid);
 
-    if (!profileSnapshot.exists()) {
+    if (!profileData) {
       throw new Error("Your seller profile was not found. Please contact support.");
     }
 
-    sellerProfile = profileSnapshot.data();
+    sellerProfile = profileData;
 
     if (
       String(sellerProfile.accountStatus || "").toLowerCase() === "blocked" ||
@@ -417,67 +394,14 @@ async function submitPaymentRequest(event) {
       throw new Error("The selected plan price is not valid. Please contact support.");
     }
 
-    const paymentRef = doc(collection(db, "payments"));
-    const requestRef = doc(
-      db,
-      "users",
-      currentUser.uid,
-      "subscriptionRequests",
-      paymentRef.id
-    );
-
-    const paymentData = {
-      sellerUid: currentUser.uid,
-      sellerName:
-        sellerProfile.name ||
-        sellerProfile.fullName ||
-        currentUser.displayName ||
-        "Seller",
-      sellerEmail: currentUser.email || sellerProfile.email || "",
-
-      plan: "Pro",
+    await createPaymentRequest(currentUser, sellerProfile, {
       billingCycle: selectedCycle,
       amount,
       currency: billing.currency || "BDT",
-
       paymentMethod: $("paymentMethod").value,
       senderNumber: $("senderNumber").value.trim(),
-      transactionId: $("transactionId").value.trim(),
-
-      status: "pending",
-      submittedAt: serverTimestamp(),
-
-      subscriptionStart: null,
-      subscriptionEnd: null,
-      verifiedAt: null,
-      verifiedBy: null
-    };
-
-    const requestData = {
-      paymentId: paymentRef.id,
-      sellerUid: currentUser.uid,
-      sellerName: paymentData.sellerName,
-      sellerEmail: paymentData.sellerEmail,
-
-      plan: paymentData.plan,
-      billingCycle: paymentData.billingCycle,
-      amount: paymentData.amount,
-      currency: paymentData.currency,
-
-      paymentMethod: paymentData.paymentMethod,
-      senderNumber: paymentData.senderNumber,
-      transactionId: paymentData.transactionId,
-
-      status: "pending",
-      createdAt: serverTimestamp(),
-      submittedAt: serverTimestamp()
-    };
-
-    const batch = writeBatch(db);
-    batch.set(paymentRef, paymentData);
-    batch.set(requestRef, requestData);
-
-    await batch.commit();
+      transactionId: $("transactionId").value.trim()
+    });
 
     $("paymentForm").reset();
     closePaymentPanel();
@@ -596,12 +520,11 @@ async function saveProfile(event) {
 
   try {
     // name + fullName are both written so every page shows the same name
-    await updateDoc(doc(db, "users", currentUser.uid), {
+    await updateUserProfile(currentUser.uid, {
       name,
       fullName: name,
       businessName,
-      phone,
-      updatedAt: serverTimestamp()
+      phone
     });
 
     sellerProfile = { ...sellerProfile, name, fullName: name, businessName, phone };
@@ -626,8 +549,7 @@ async function saveProfile(event) {
 async function loadSeller(user) {
   currentUser = user;
 
-  const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-  sellerProfile = profileSnapshot.exists() ? profileSnapshot.data() : {};
+  sellerProfile = (await getUserProfile(user.uid)) || {};
 
   renderUserHeader();
 
@@ -653,7 +575,7 @@ $("refreshHistory").addEventListener("click", loadPaymentHistory);
 
 $("logoutBtn").addEventListener("click", async () => {
   try {
-    await signOut(auth);
+    await logoutUser();
     window.location.href = "../auth/login.html";
   } catch (error) {
     console.error("Logout failed:", error);
@@ -701,7 +623,7 @@ document.addEventListener("keydown", (event) => {
 
 /* Authentication */
 
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) {
     window.location.href = "../auth/login.html";
     return;

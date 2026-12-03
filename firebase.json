@@ -3,7 +3,10 @@
     "rules": "backend/firebase/firestore/firestore.rules"
   },
   "hosting": {
-    "public": "frontend",
+    "public": "dist",
+    "predeploy": [
+      "node scripts/build-hosting.mjs"
+    ],
     "ignore": [
       "firebase.json",
       "**/.*",

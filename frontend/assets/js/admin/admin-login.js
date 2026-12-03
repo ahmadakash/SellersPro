@@ -1,16 +1,7 @@
 
-import { auth, db } from "../config/firebase.js";
-
-import {
-  signInWithEmailAndPassword,
-  onAuthStateChanged,
-  signOut
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-
-import {
-  doc,
-  getDoc
-} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import { watchAuthState } from "../../../backend/auth/session-service.js";
+import { logoutUser } from "../../../backend/auth/auth-service.js";
+import { getVerifiedAdmin, signInAdmin } from "../../../backend/admin/admin-auth-service.js";
 
 const loginForm = document.getElementById("adminLoginForm");
 const loginMessage = document.getElementById("loginMessage");
@@ -29,19 +20,11 @@ function hideMessage() {
 }
 
 async function verifyAdmin(user) {
-  const adminRef = doc(db, "adminUsers", user.uid);
-  const adminSnapshot = await getDoc(adminRef);
-
-  if (!adminSnapshot.exists()) return false;
-
-  const adminData = adminSnapshot.data();
-
-  return adminData.active === true &&
-    ["superadmin", "admin"].includes(adminData.role);
+  return (await getVerifiedAdmin(user.uid)) !== null;
 }
 
 // Existing authenticated user check
-onAuthStateChanged(auth, async (user) => {
+watchAuthState(async (user) => {
   if (!user) return;
 
   try {
@@ -50,7 +33,7 @@ onAuthStateChanged(auth, async (user) => {
     if (isAdmin) {
       window.location.replace("dashboard.html");
     } else {
-      await signOut(auth);
+      await logoutUser();
     }
   } catch (error) {
     console.error("Admin verification error:", error);
@@ -77,8 +60,7 @@ loginForm.addEventListener("submit", async (event) => {
   loginButton.innerHTML = '<span>Verifying access...</span><i class="bi bi-arrow-repeat"></i>';
 
   try {
-    const credential = await signInWithEmailAndPassword(
-      auth,
+    const credential = await signInAdmin(
       email,
       password
     );
@@ -86,7 +68,7 @@ loginForm.addEventListener("submit", async (event) => {
     const isAdmin = await verifyAdmin(credential.user);
 
     if (!isAdmin) {
-      await signOut(auth);
+      await logoutUser();
       throw new Error("This account is not authorized to access the Admin Panel.");
     }
 
