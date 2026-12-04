@@ -72,5 +72,5 @@ http
     fs.createReadStream(file).pipe(response);
   })
   .listen(PORT, () => {
-    console.log(`SellersPro dev server: http://localhost:${PORT}/pages/auth/login.html`);
+    console.log(`SellersPro dev server: http://localhost:${PORT}/pages/home/index.html`);
   });
